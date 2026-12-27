@@ -1,0 +1,109 @@
+"""Shared settings builder. No environment files are loaded implicitly."""
+
+import os
+from collections import ChainMap
+from collections.abc import Mapping
+from datetime import timedelta
+
+from django.core.exceptions import ImproperlyConfigured
+
+
+def settings_for(
+    *, production: bool = False, defaults: Mapping[str, str] | None = None
+) -> dict[str, object]:
+    """Use explicit process settings before local development defaults."""
+    environment = ChainMap(os.environ, defaults or {})
+
+    def required(name: str) -> str:
+        value = environment.get(name)
+        if not value or not value.strip():
+            raise ImproperlyConfigured(f"Missing required setting {name}")
+        return value
+
+    hosts = required("DJANGO_ALLOWED_HOSTS") if production else "localhost,127.0.0.1"
+    allowed_hosts = [host.strip() for host in hosts.split(",") if host.strip()]
+    if not allowed_hosts or "*" in allowed_hosts:
+        raise ImproperlyConfigured("Set explicit Django hosts")
+    port = environment.get("POSTGRES_PORT", "5432")
+    if not port.isascii() or not port.isdigit() or len(port) > 5 or not 1 <= int(port) <= 65535:
+        raise ImproperlyConfigured("Invalid POSTGRES_PORT")
+    origin = environment.get("VMS_FRONTEND_ORIGIN", "http://localhost:5173")
+    if not production and origin not in {"http://localhost:5173", "http://127.0.0.1:5173"}:
+        raise ImproperlyConfigured("Use a trusted local VMS_FRONTEND_ORIGIN")
+    staff_mfa = environment.get("VMS_REQUIRE_STAFF_MFA", "false").lower()
+    if staff_mfa not in {"true", "false"}:
+        raise ImproperlyConfigured("Invalid VMS_REQUIRE_STAFF_MFA")
+    return {
+        "VMS_MFA_KEY": environment.get("VMS_MFA_KEY", ""),
+        "REQUIRE_STAFF_MFA": staff_mfa == "true",
+        "FRONTEND_ORIGIN": origin,
+        "PASSWORD_RESET_TIMEOUT": 1800,
+        "EMAIL_HOST": "127.0.0.1",
+        "EMAIL_PORT": 1025,
+        "EMAIL_TIMEOUT": 3,
+        "DEFAULT_FROM_EMAIL": "no-reply@vms.invalid",
+        "SECRET_KEY": required("DJANGO_SECRET_KEY"),
+        "DEBUG": False,
+        "ALLOWED_HOSTS": allowed_hosts,
+        "ROOT_URLCONF": "config.urls",
+        "WSGI_APPLICATION": "config.wsgi.application",
+        "ASGI_APPLICATION": "config.asgi.application",
+        "INSTALLED_APPS": [
+            "django.contrib.auth",
+            "django.contrib.contenttypes",
+            "rest_framework",
+            "src.user_app",
+        ],
+        "MIDDLEWARE": [
+            "common.middleware.correlation.request_id",
+            "django.middleware.security.SecurityMiddleware",
+            "django.middleware.common.CommonMiddleware",
+            "django.middleware.csrf.CsrfViewMiddleware",
+            "django.middleware.clickjacking.XFrameOptionsMiddleware",
+        ],
+        "AUTH_USER_MODEL": "user_app.User",
+        "AUTH_PASSWORD_VALIDATORS": [
+            {"NAME": f"django.contrib.auth.password_validation.{validator}"}
+            for validator in (
+                "UserAttributeSimilarityValidator",
+                "MinimumLengthValidator",
+                "CommonPasswordValidator",
+                "NumericPasswordValidator",
+            )
+        ],
+        "DATABASES": {
+            "default": {
+                "ENGINE": "django.db.backends.postgresql",
+                "NAME": required("POSTGRES_DB"),
+                "USER": required("POSTGRES_USER"),
+                "PASSWORD": required("POSTGRES_PASSWORD"),
+                "HOST": required("POSTGRES_HOST"),
+                "PORT": port,
+                "OPTIONS": {"connect_timeout": 3},
+            }
+        },
+        "BROWSER_AUTH_ENABLED": not production,
+        "SIMPLE_JWT": {
+            "ISSUER": "vms-backend",
+            "AUDIENCE": "vms-browser",
+            "ACCESS_TOKEN_LIFETIME": timedelta(minutes=5),
+            "REFRESH_TOKEN_LIFETIME": timedelta(hours=8),
+        },
+        "REST_FRAMEWORK": {
+            "EXCEPTION_HANDLER": "common.exceptions.handler.api_exception_handler",
+            "DEFAULT_AUTHENTICATION_CLASSES": (
+                ["src.user_app.authentication.SessionAuthentication"] if not production else []
+            ),
+            "DEFAULT_THROTTLE_RATES": {"anon": "10/min", "recovery": "5/min", "factor": "10/min"},
+            "NUM_PROXIES": 0,
+            "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+            "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+            "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
+        },
+        "USE_TZ": True,
+        "TIME_ZONE": "UTC",
+        "DEFAULT_AUTO_FIELD": "django.db.models.BigAutoField",
+        "SECURE_SSL_REDIRECT": production,
+        "CSRF_COOKIE_SECURE": production,
+        "SESSION_COOKIE_SECURE": production,
+    }

@@ -221,3 +221,22 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# VMS private configuration and data
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+secrets/
+credentials/
+*.pem
+*.key
+*.dump
+*.backup
+*.sql.gz
+private-media/
+media/
+visitor-photos/
+identity-documents/
+exports/
+postgres-data/

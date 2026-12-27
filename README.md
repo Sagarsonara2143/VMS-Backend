@@ -1,1 +1,32 @@
 # VMS-Backend
+
+See the [Phase 1 overview](project_docs/Phase1.md) and [paired implementation plan](project_docs/Phase1-Implementation-Plan.md).
+
+## Application structure
+
+Place each Django domain under `src/<domain>_app/`. Keep `urls.py` at the app root alongside `models/`, `views/`, `services/`, `selectors/` and `serializers/`. URL prefixes live in `config/urls.py`.
+
+## Setup status
+
+The [health endpoints](docs/contracts/health.md) are implemented. The developer reported connectivity. Independent live checks remain pending. The [global email identity](docs/decisions/global-identity.md) replaces username login in the model definition. No schema change has been applied by this task. The React form uses the [development session API](docs/contracts/session.md). The user and login session tables must exist before successful authentication. No migrations have been generated or applied by Task 3.
+
+1. Review the proposed Python 3.12+ dependency ranges in `requirements.txt`. Resolve and lock approved versions in an isolated environment before installation. No lock has been generated.
+2. Local management commands read the backend root `.env` automatically. Shell variables take precedence, including blank overrides. Use one KEY=value per line with optional matching quotes and comments on separate lines. No shell expansion occurs. Select a different settings module through the shell or --settings. Test and production profiles only use process configuration. Use separate local and test PostgreSQL credentials. Never use production credentials for development or tests.
+3. After approval, install dependencies with `python -m pip install --timeout 120 -r requirements.txt`. Then run `python manage.py check` locally. Use `DJANGO_SETTINGS_MODULE=config.settings.test` with a dedicated test database environment for tests. ASGI and WSGI default to production settings which require explicit hosts and HTTPS.
+4. Review existing account data, membership and RLS design before generating or applying migrations. Use synthetic accounts locally. Production login is disabled.
+
+The sibling frontend checkout is expected at `../VMS-Frontend`. The sign-in layout includes the live connection check.
+
+## Task 1 local checks
+
+The active Python environment needs Django, Django REST Framework and psycopg. Dependency installation requires separate approval. Simple JWT is required for local and test authentication. Use Python 3.12+ and configure the keys listed in the sanitized template, with a nonblank secret and isolated local PostgreSQL credentials. Local hosts are localhost and 127.0.0.1. POSTGRES_PORT defaults to 5432 and must be between 1 and 65535.
+
+With the dependencies available and local settings configured, run the following checks.
+
+```sh
+python manage.py check
+python manage.py test config.test_health src.user_app.tests.test_identity --settings=config.settings.test
+python manage.py runserver 127.0.0.1:8000
+```
+
+The probe suite uses SimpleTestCase and mocks the database cursor. No migration is needed for the health queries. Follow the [frontend instructions](../VMS-Frontend/README.md) and record the three [local acceptance cases](docs/contracts/health.md#local-acceptance).

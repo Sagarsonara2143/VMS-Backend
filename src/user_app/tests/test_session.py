@@ -1,0 +1,73 @@
+"""Session HTTP tests for an isolated PostgreSQL test database."""
+
+from secrets import token_urlsafe
+
+from django.test import Client, TestCase
+
+from ..constants import REFRESH_COOKIE, REFRESH_PATH
+from ..models import User
+
+
+class SessionTests(TestCase):
+    """Exercise actual cookie, CSRF, signature and revocation paths."""
+
+    def setUp(self) -> None:
+        self.client = Client(enforce_csrf_checks=True)
+        self.password = token_urlsafe()
+        self.user = User.objects.create_user("person@example.org", self.password)
+
+    def post(self, action: str, **body: str):
+        csrf = self.client.get(REFRESH_PATH + "csrf/").json()["csrf"]
+        return self.client.post(
+            REFRESH_PATH + action + "/", body,
+            content_type="application/json", HTTP_X_CSRFTOKEN=csrf,
+        )
+
+    def login(self) -> str:
+        response = self.post("login", email=self.user.email, password=self.password)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(set(response.json()), {"access"})
+        self.assertTrue(response.cookies[REFRESH_COOKIE]["httponly"])
+        return response.json()["access"]
+
+    def profile(self, access: str):
+        return self.client.get(REFRESH_PATH + "me/", HTTP_AUTHORIZATION=f"Bearer {access}")
+
+    def test_csrf_and_anonymous_denial(self) -> None:
+        for action in ("login", "refresh", "logout"):
+            self.assertEqual(self.client.post(REFRESH_PATH + action + "/").status_code, 403)
+        self.assertEqual(self.client.get(REFRESH_PATH + "me/").status_code, 401)
+        self.assertEqual(self.post("refresh").status_code, 401)
+
+    def test_rotation_and_replay_revoke_session(self) -> None:
+        access = self.login()
+        self.assertEqual(self.profile(access).json(), {"email": self.user.email})
+        old = self.client.cookies[REFRESH_COOKIE].value
+        response = self.post("refresh")
+        self.assertEqual(response.status_code, 200)
+        self.assertNotEqual(old, self.client.cookies[REFRESH_COOKIE].value)
+        self.client.cookies[REFRESH_COOKIE] = old
+        self.assertEqual(self.post("refresh").status_code, 401)
+        self.assertEqual(self.profile(response.json()["access"]).status_code, 401)
+
+    def test_logout_is_idempotent(self) -> None:
+        access = self.login()
+        self.assertEqual(self.post("logout").status_code, 204)
+        self.assertEqual(self.post("logout").status_code, 204)
+        self.assertEqual(self.profile(access).status_code, 401)
+
+    def test_password_change_invalidates_session(self) -> None:
+        access = self.login()
+        self.user.set_password(token_urlsafe())
+        self.user.save(update_fields=["password"])
+        self.assertEqual(self.profile(access).status_code, 401)
+        self.assertEqual(self.post("refresh").status_code, 401)
+
+    def test_unknown_and_inactive_accounts_have_same_response(self) -> None:
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        for email in (self.user.email, "absent@example.org"):
+            response = self.post("login", email=email, password=self.password)
+            self.assertEqual(response.status_code, 401)
+            self.assertEqual(response.json()["code"], "unauthorized")
+            self.assertNotIn(REFRESH_COOKIE, response.cookies)

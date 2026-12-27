@@ -1,0 +1,252 @@
+
+# ==========================================
+# BACKEND AI IGNORE POLICY
+# ==========================================
+
+# ------------------------------------------
+# 1. Environment files and secrets
+# ------------------------------------------
+.env
+.env.*
+**/.env
+**/.env.*
+.envrc
+
+!.env.example
+!.env.sample
+!.env.template
+
+**/secrets/
+**/.secrets/
+**/credentials/
+**/credentials.json
+**/secrets.json
+**/secrets.py
+**/credentials.py
+**/service-account*.json
+**/client_secret*.json
+**/settings_local.py
+**/local_settings.py
+
+# ------------------------------------------
+# 2. Private keys and certificates
+# ------------------------------------------
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/*.jks
+**/*.keystore
+**/id_rsa
+**/id_ed25519
+**/.ssh/
+
+# ------------------------------------------
+# 3. Cloud and authentication credentials
+# ------------------------------------------
+**/.aws/
+**/.azure/
+**/.kube/
+**/.config/gcloud/
+**/.docker/config.json
+**/.netrc
+**/.git-credentials
+**/.pypirc
+**/.pgpass
+**/.npmrc
+**/kubeconfig
+**/terraform.tfvars
+**/*.tfvars
+**/*.tfstate
+**/*.tfstate.*
+**/.terraform/
+
+# ------------------------------------------
+# 4. Python virtual environments
+# ------------------------------------------
+**/.venv/
+**/venv/
+**/env/
+**/virtualenv/
+**/.virtualenv/
+**/__pypackages__/
+**/site-packages/
+
+# ------------------------------------------
+# 5. Python compiled files and caches
+# ------------------------------------------
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/*.pyd
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
+**/.hypothesis/
+**/.pytype/
+**/.tox/
+**/.nox/
+**/.cache/
+
+# ------------------------------------------
+# 6. Build and packaging artifacts
+# ------------------------------------------
+**/build/
+**/dist/
+**/*.egg-info/
+**/*.egg
+**/*.whl
+**/.eggs/
+
+# ------------------------------------------
+# 7. Version control internals
+# ------------------------------------------
+**/.git/
+**/.svn/
+**/.hg/
+
+# ------------------------------------------
+# 8. IDE and editor files
+# ------------------------------------------
+**/.vscode/
+**/.idea/
+**/.vs/
+**/*.code-workspace
+**/*.swp
+**/*.swo
+**/*.sublime-workspace
+
+# ------------------------------------------
+# 9. Logs and monitoring output
+# ------------------------------------------
+**/logs/
+**/*.log
+**/debug/
+**/crash-dumps/
+**/profiling/
+**/*.prof
+**/*.pstats
+
+# ------------------------------------------
+# 10. Database files and backups
+# ------------------------------------------
+**/*.sqlite
+**/*.sqlite3
+**/*.db
+**/*.dump
+**/*.backup
+**/*.sql.gz
+**/*.dump.gz
+**/database-backups/
+**/db-backups/
+**/postgres-data/
+**/pgdata/
+**/mysql-data/
+**/redis-data/
+**/dump.rdb
+**/appendonly.aof
+**/appendonlydir/
+
+# ------------------------------------------
+# 11. Sensitive data and uploaded files
+# ------------------------------------------
+**/media/
+**/uploads/
+**/private-media/
+**/private-data/
+**/production-data/
+**/visitor-photos/
+**/identity-documents/
+**/exports/
+**/generated-reports/
+
+# ------------------------------------------
+# 12. Generated static files
+# ------------------------------------------
+**/staticfiles/
+**/collected-static/
+**/static-root/
+
+# ------------------------------------------
+# 13. Test and coverage output
+# ------------------------------------------
+**/.coverage
+**/.coverage.*
+**/coverage/
+**/htmlcov/
+**/coverage.xml
+**/test-results/
+**/junit.xml
+
+# ------------------------------------------
+# 14. Tests - skip when unrelated
+# Allow relevant tests when required.
+# ------------------------------------------
+**/tests/
+**/test_*.py
+**/*_test.py
+**/testdata/
+
+# ------------------------------------------
+# 15. Migrations - conditional exclusion
+# Read relevant migrations for model changes.
+# ------------------------------------------
+**/migrations/
+
+# ------------------------------------------
+# 16. Dependency lock files
+# Read when managing dependencies.
+# ------------------------------------------
+poetry.lock
+uv.lock
+Pipfile.lock
+pdm.lock
+
+# ------------------------------------------
+# 17. Celery runtime artifacts
+# ------------------------------------------
+**/celerybeat-schedule*
+**/celerybeat.pid
+**/celery.pid
+**/celery*.log
+
+# ------------------------------------------
+# 18. Temporary files and backups
+# ------------------------------------------
+**/tmp/
+**/temp/
+**/backup/
+**/backups/
+**/*.tmp
+**/*.bak
+**/*.old
+**/*.orig
+**/*.pid
+**/*.sock
+
+# ------------------------------------------
+# 19. Operating system files
+# ------------------------------------------
+**/.DS_Store
+**/Thumbs.db
+**/desktop.ini
+
+# ------------------------------------------
+# 20. Archives and binary files
+# ------------------------------------------
+**/*.zip
+**/*.tar
+**/*.gz
+**/*.rar
+**/*.7z
+**/*.exe
+**/*.dll
+**/*.so
+
+# ------------------------------------------
+# 21. Local infrastructure configuration
+# ------------------------------------------
+**/docker-compose.override.yml
+**/compose.override.yaml
+**/docker-volumes/
+**/local-secrets/
