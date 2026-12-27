@@ -51,3 +51,13 @@ def tenant_context(*, actor_id: UUID, tenant_id: UUID) -> Iterator[Tenant]:
         except DatabaseError as exc:
             raise IsolationUnavailableError from exc
         yield tenant
+
+
+@transaction.atomic(durable=True)
+def has_active_membership(*, actor_id: UUID) -> bool:
+    """Require a provisioned company before resending administrator invitations."""
+    try:
+        _scope(actor_id)
+        return available_tenants(actor_id).exists()
+    except DatabaseError as exc:
+        raise IsolationUnavailableError from exc

@@ -1,0 +1,296 @@
+"""Database-free tests of the onboarding contract and its authorization gates."""
+
+from contextlib import nullcontext
+from secrets import token_urlsafe
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.contrib.auth.tokens import default_token_generator
+from django.core import mail
+from django.test import SimpleTestCase, override_settings
+from rest_framework.test import APIClient
+
+from src.user_app.models import User
+from src.user_app.services.invitations import _send, invitation_token
+
+from ..enums import CompanyAction, TenantStatus
+from ..exception import ApplicationConflict, ProviderAccessDenied
+from ..models import CompanyApplication, Tenant
+from ..permissions import can_manage_companies
+from ..services import onboarding
+
+BASE = "/api/v1/tenants/applications/"
+SERVICE = "src.tenant_app.services.onboarding."
+
+
+class OnboardingTests(SimpleTestCase):
+    def setUp(self) -> None:
+        self.client = APIClient()
+        self.actor = User(email="actor@example.org")
+        self.client.force_authenticate(self.actor)
+        self.fields = {
+            "name": "Example", "legal_name": "Example Company", "code": "EXAMPLE",
+            "industry": "Manufacturing", "address": "1 Test Street", "city": "Example",
+            "state": "State", "postcode": "00001", "country": "India",
+            "contact_name": "Applicant", "contact_email": "contact@example.org",
+            "contact_phone": "1234567890", "admin_email": self.actor.email,
+            "timezone": "Asia/Kolkata", "date_format": "YYYY-MM-DD",
+        }
+        self.app = CompanyApplication(applicant=self.actor, **self.fields)
+
+    def test_registration_binds_actor_and_normalizes_code(self) -> None:
+        with patch(SERVICE + "submit", return_value=self.app) as submit:
+            response = self.client.post(BASE, self.fields, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["status"], "pending")
+        self.assertEqual(submit.call_args.kwargs["fields"]["code"], "example")
+        self.assertEqual(submit.call_args.kwargs["actor"], self.actor)
+        self.assertNotIn("admin_email", response.json())
+
+    def test_anonymous_denied(self) -> None:
+        self.assertEqual(APIClient().get(BASE).status_code, 401)
+
+    def test_no_self_approval_or_fake_billing(self) -> None:
+        for extra in ({"status": "active"}, {"plan_valid": True}, {"timezone": "Unknown/Test"}):
+            response = self.client.post(BASE, self.fields | extra, format="json")
+            self.assertEqual(response.status_code, 400)
+
+    def test_applicant_cannot_nominate_other_user(self) -> None:
+        with patch(SERVICE + "_onboarding", return_value=nullcontext(False)):
+            with self.assertRaises(ProviderAccessDenied):
+                onboarding.submit(
+                    actor=self.actor, request_id="test",
+                    fields=self.fields | {"admin_email": "someone@example.org"},
+                )
+
+    def test_provider_required_even_for_superuser(self) -> None:
+        self.actor.is_superuser = True
+        self.assertFalse(can_manage_companies(self.actor))
+        with patch(SERVICE + "decide", side_effect=ProviderAccessDenied):
+            response = self.client.post(
+                BASE + f"{self.app.pk}/activate/", {"reason": "Reviewed"}, format="json"
+            )
+            self.assertEqual(response.status_code, 403)
+
+    def test_only_provider_gets_contact_and_plan(self) -> None:
+        self.app.plan_valid = False
+        for provider in (False, True):
+            with patch(SERVICE + "list_applications", return_value=(provider, 1, [self.app])):
+                row = self.client.get(BASE).json()["results"][0]
+                self.assertEqual("admin_email" in row, provider)
+                self.assertEqual("plan_valid" in row, provider)
+
+    def test_invalid_plan_stops_all_provisioning(self) -> None:
+        with (
+            patch(SERVICE + "has_valid_plan", return_value=False),
+            patch(SERVICE + "invite_or_get") as invite,
+        ):
+            with self.assertRaises(ApplicationConflict):
+                onboarding._activate(self.app, self.actor, "test")
+            invite.assert_not_called()
+            self.assertIsNone(self.app.tenant_id)
+
+    def test_activation_retry_never_reactivates_suspension(self) -> None:
+        self.app.tenant = Tenant(status=TenantStatus.SUSPENDED)
+        with (
+            patch(SERVICE + "_onboarding", return_value=nullcontext(True)),
+            patch(SERVICE + "_scope"),
+            patch.object(CompanyApplication.objects, "select_for_update") as apps,
+            patch.object(Tenant.objects, "select_for_update") as tenants,
+            patch(SERVICE + "has_valid_plan", return_value=False),
+            patch(SERVICE + "_activate") as activate,
+        ):
+            apps.return_value.filter.return_value.first.return_value = self.app
+            tenants.return_value.get.return_value = self.app.tenant
+            args = dict(actor=self.actor, application_id=self.app.pk, request_id="test", reason="test")
+            result = onboarding.decide(action=CompanyAction.ACTIVATE, **args)
+            self.assertEqual(result.tenant.status, TenantStatus.SUSPENDED)
+            activate.assert_not_called()
+            with self.assertRaises(ApplicationConflict):
+                onboarding.decide(action=CompanyAction.REACTIVATE, **args)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_setup_link_uses_separate_expiring_proof(self) -> None:
+        self.actor.set_unusable_password()
+        _send(self.actor)
+        self.assertIn("/#invite?", mail.outbox[0].body)
+        token = invitation_token.make_token(self.actor)
+        self.assertFalse(default_token_generator.check_token(self.actor, token))
+        self.assertTrue(invitation_token.check_token(self.actor, token))
+        self.actor.set_password(token_urlsafe())
+        self.assertFalse(invitation_token.check_token(self.actor, token))
+
+    def test_accept_requires_csrf(self) -> None:
+        response = APIClient(enforce_csrf_checks=True).post(
+            "/api/v1/auth/accept-invitation/", {"uid": str(uuid4())}, format="json"
+        )
+        self.assertEqual(response.status_code, 403)
+
+    def test_provider_cannot_supply_plan_in_decision(self) -> None:
+        response = self.client.post(
+            BASE + f"{self.app.pk}/activate/",
+            {"reason": "Reviewed", "plan_valid": True}, format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_valid_plan_provisions_once_on_retry(self) -> None:
+        tenant = Tenant(status=TenantStatus.ACTIVE)
+        with (
+            patch(SERVICE + "_onboarding", return_value=nullcontext(True)),
+            patch(SERVICE + "_scope"),
+            patch.object(CompanyApplication.objects, "select_for_update") as apps,
+            patch.object(CompanyApplication, "save"),
+            patch.object(Tenant.objects, "select_for_update") as tenants,
+            patch.object(Tenant.objects, "create", return_value=tenant) as create,
+            patch(SERVICE + "has_valid_plan", return_value=True),
+            patch(SERVICE + "invite_or_get", return_value=self.actor) as invite,
+            patch(SERVICE + "Membership.objects.create") as member,
+            patch(SERVICE + "provision_client_admin") as grant,
+            patch(SERVICE + "CompanyEvent.objects.create") as audit,
+        ):
+            apps.return_value.filter.return_value.first.return_value = self.app
+            tenants.return_value.get.return_value = tenant
+            for _ in range(2):
+                onboarding.decide(
+                    actor=self.actor, application_id=self.app.pk, action=CompanyAction.ACTIVATE,
+                    reason="Verified", request_id="test",
+                )
+            for operation in (create, invite, member, grant, audit):
+                operation.assert_called_once()
+            self.assertEqual(grant.call_args.kwargs["user_id"], self.actor.pk)
+
+    def test_invite_enqueued_only_for_new_account_after_commit(self) -> None:
+        from src.user_app.services import invitations
+
+        with (
+            patch.object(User.objects, "select_for_update") as users,
+            patch.object(invitations.AccountInvitation.objects, "create") as record,
+            patch.object(invitations.AccountInvitation.objects, "filter") as lookup,
+            patch.object(invitations.transaction, "on_commit") as after_commit,
+            patch.object(invitations, "_send") as send,
+        ):
+            users.return_value.get_or_create.return_value = (self.actor, False)
+            self.actor.set_password(token_urlsafe())
+            invitations.invite_or_get(self.actor.email)
+            after_commit.assert_not_called()
+            users.return_value.get_or_create.return_value = (self.actor, True)
+            self.actor.set_unusable_password()
+            lookup.return_value.exists.return_value = True
+            invitations.invite_or_get(self.actor.email)
+            record.assert_called_once()
+            send.assert_not_called()
+            after_commit.assert_called_once()
+            after_commit.call_args.args[0]()
+            send.assert_called_once_with(self.actor)
+
+    def test_public_registration_requires_csrf_and_rejects_extra_fields(self) -> None:
+        public = "/api/v1/tenants/registration/"
+        for path in (public, public + "verify/"):
+            response = APIClient(enforce_csrf_checks=True).post(path, {}, format="json")
+            self.assertEqual(response.status_code, 403)
+        response = APIClient().post(public, self.fields | {"plan_valid": True}, format="json")
+        self.assertEqual(response.status_code, 400)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_public_code_is_bound_to_fields_single_use_and_applicant_only(self) -> None:
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        public = "/api/v1/tenants/registration/"
+        client = APIClient()
+        response = client.post(public, self.fields, format="json")
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json(), {"accepted": True})
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(mail.outbox[0].to, [self.actor.email])
+        self.assertEqual(client.post(public, self.fields, format="json").status_code, 429)
+        code = mail.outbox[0].body.split()[1]
+
+        def verify(fields):
+            return client.post(public + "verify/", {
+                "application": fields, "verification_code": code,
+            }, format="json")
+
+        self.actor.is_staff = True
+        with (
+            patch(SERVICE + "_transaction", return_value=nullcontext()),
+            patch(SERVICE + "reserve_applicant", return_value=self.actor) as reserve,
+            patch(SERVICE + "_set_scope") as scope,
+            patch(SERVICE + "CompanyApplication.objects.create", return_value=self.app) as create,
+            patch(SERVICE + "CompanyEvent.objects.create") as audit,
+        ):
+            for extra in ({"code": "changed"}, {"admin_email": "other@example.org"}, {"role": "admin"}):
+                self.assertEqual(verify(self.fields | extra).status_code, 400)
+            reserve.assert_not_called()
+            result = verify(self.fields)
+            self.assertEqual(result.status_code, 201)
+            self.assertEqual(result.json(), {"status": "pending"})
+            self.assertEqual(verify(self.fields).status_code, 400)
+            reserve.assert_called_once_with(self.actor.email)
+            scope.assert_called_once_with(self.actor, provider=False)
+            create.assert_called_once()
+            audit.assert_called_once()
+
+    def test_public_delivery_failure_allows_retry_and_hides_details(self) -> None:
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        with patch("src.tenant_app.services.registration.send_mail", side_effect=OSError("private")):
+            for _ in range(2):
+                response = APIClient().post("/api/v1/tenants/registration/", self.fields, format="json")
+                self.assertEqual(response.status_code, 503)
+                self.assertNotIn("private", response.content.decode())
+
+    def test_resend_waits_for_an_active_company(self) -> None:
+        from src.user_app.services import invitations
+
+        with (
+            patch.object(invitations.AccountInvitation.objects, "filter") as lookup,
+            patch.object(invitations, "has_active_membership") as member,
+            patch.object(invitations, "_send") as send,
+        ):
+            lookup.return_value.exists.return_value = True
+            member.return_value = False
+            invitations.resend_if_pending(self.actor)
+            send.assert_not_called()
+            member.return_value = True
+            invitations.resend_if_pending(self.actor)
+            send.assert_called_once_with(self.actor)
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_expired_registration_code_cannot_create_an_applicant(self) -> None:
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        public = "/api/v1/tenants/registration/"
+        client = APIClient()
+        with patch("src.tenant_app.services.registration.REGISTRATION_TTL", 0):
+            client.post(public, self.fields, format="json")
+        result = client.post(public + "verify/", {
+            "application": self.fields, "verification_code": mail.outbox[0].body.split()[1],
+        }, format="json")
+        self.assertEqual(result.status_code, 400)
+
+    def test_public_time_zone_choices_match_registration_validation(self) -> None:
+        from ..serializers.application import ApplicationInput
+
+        client = APIClient()
+        response = client.get("/api/v1/tenants/time-zones/")
+        self.assertEqual(response.status_code, 200)
+        zones = response.json()["timezones"]
+        self.assertEqual(zones, sorted(set(zones)))
+        for zone in ("Asia/Kolkata", "UTC", "America/New_York"):
+            self.assertIn(zone, zones)
+            self.assertTrue(ApplicationInput(data=self.fields | {"timezone": zone}).is_valid())
+        for invalid in ("ABC", "localtime", "posixrules", "posix/UTC", ""):
+            self.assertNotIn(invalid, zones)
+            form = ApplicationInput(data=self.fields | {"timezone": invalid})
+            self.assertFalse(form.is_valid())
+            self.assertIn("timezone", form.errors)
+        for path, actor in ((BASE, self.client), ("/api/v1/tenants/registration/", client)):
+            result = actor.post(path, self.fields | {"timezone": "ABC"}, format="json")
+            self.assertEqual(result.status_code, 400)
+            self.assertIn("timezone", result.json()["errors"])

@@ -12,6 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from ..exception import InvalidReset
+from .invitations import resend_if_pending
 from ..models import Authenticator, LoginSession, User
 
 logger = logging.getLogger(__name__)
@@ -20,7 +21,10 @@ logger = logging.getLogger(__name__)
 def request_reset(email: str) -> None:
     """Send a link only to an eligible account's stored address."""
     user = User.objects.filter(email=User.objects.normalize_email(email), is_active=True).first()
-    if not user or not user.has_usable_password():
+    if not user:
+        return
+    if not user.has_usable_password():
+        resend_if_pending(user)
         return
     fragment = urlencode({"uid": user.pk, "token": default_token_generator.make_token(user)})
     link = f"{settings.FRONTEND_ORIGIN}/#reset?{fragment}"

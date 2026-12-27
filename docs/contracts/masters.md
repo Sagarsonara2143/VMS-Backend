@@ -1,0 +1,27 @@
+# Organization settings
+
+Task 8 adds company and branch maintenance to the signed-in company selector. Use [tenant setup](../tenant-setup.md) and [role management](roles.md) first. These development routes remain subject to the same production gate as the directory.
+
+## HTTP contract
+
+Use Bearer authentication at `/api/v1/tenants/{tenant_id}/{resource}/`. GET returns count, next, previous and results in pages of 25. Use page, search, active and, for branch-owned records, branch_id. POST creates a record with HTTP 201. Append `{id}/` for GET, partial PATCH and DELETE. DELETE deactivates the record and returns 204. PATCH is_active to restore it. No hard delete is exposed.
+
+All resources accept name, code and optional is_active. Codes are unique within a company per resource, ignoring case.
+
+| Resource | Fields beyond name, code and active flag |
+|---|---|
+| branches | kind (plant, office, warehouse, ho), address |
+| departments | branch_id, fixed at creation |
+| designations | optional grade |
+| employees | branch_id, department_id, designation_id, email, mobile, is_host, status (active, leave, resigned) |
+| gates | branch_id, kind (main, material, contractor), direction (entry, exit, both) |
+
+Create a branch, department and designation before adding employees. Each department record belongs to one branch. Multiple branches can maintain separate records. Select an active department from the employee's branch. An active dependent record blocks deactivation of its parent. The employee host flag describes eligibility only and does not grant account access. Guards, QR references, bulk imports and visit-specific policies remain follow-up workflows.
+
+## Access rules
+
+- organization.manage grants company-wide maintenance and is included in the initial Client Super Admin template. No automatic grants are made to existing accounts.
+- organization.branch requires explicit branch access. It permits employee and gate maintenance in assigned active branches, read-only access to those branches and departments, and access to active company designations when assigned. Every lookup, including updates to related IDs, is checked server-side.
+- POST `branches/{id}/access/` with member email and boolean grant. Requires both organization.manage and roles.assign. Self-grants are forbidden. Assigning a branch does not create membership or the organization.branch permission. Revoking a branch does not override company-wide grants.
+- Invalid payloads return 400, missing authentication 401, denied operations 403, inaccessible IDs 404, constraints or dependency conflicts 409, and unavailable RLS 503. Master changes and access changes write audit records in the same transaction.
+- The prepared PostgreSQL policies enforce tenant isolation. The application enforces branch scope. Verify real data isolation, inactive references, role removal, stale requests and concurrent updates with two companies and at least two branches before release.

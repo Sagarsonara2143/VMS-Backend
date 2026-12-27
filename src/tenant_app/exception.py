@@ -15,3 +15,15 @@ class ApplicationConflict(Exception):
 
 class ProviderAccessDenied(Exception):
     """The current account cannot manage platform applications."""
+
+
+class InvalidRegistrationCode(Exception):
+    """Invalid, expired or already consumed verification code."""
+
+
+class RegistrationUnavailable(Exception):
+    """Verification email could not be sent."""
+
+
+class RegistrationCooldown(Exception):
+    """A verification email was requested too recently."""

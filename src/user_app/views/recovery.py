@@ -12,7 +12,7 @@ from ..serializers.recovery import (
     ResetPasswordSerializer,
     VerifyFactorSerializer,
 )
-from ..services import recovery, session
+from ..services import invitations, recovery, session
 from .session import BrowserEndpoint, issue_response
 
 
@@ -28,6 +28,7 @@ class ForgotPasswordView(BrowserEndpoint):
 
 
 class ResetPasswordView(BrowserEndpoint):
+    operation = staticmethod(recovery.reset_password)
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "recovery"
 
@@ -35,12 +36,16 @@ class ResetPasswordView(BrowserEndpoint):
         form = ResetPasswordSerializer(data=request.data)
         form.is_valid(raise_exception=True)
         try:
-            recovery.reset_password(**form.validated_data)
+            self.operation(**form.validated_data)
         except InvalidReset as exc:
             raise ValidationError({"token": ["Invalid or expired link."]}) from exc
         except PasswordError as exc:
             raise ValidationError({"new_password": exc.messages}) from exc
         return Response(status=204)
+
+
+class AcceptInvitationView(ResetPasswordView):
+    operation = staticmethod(invitations.accept)
 
 
 class VerifyFactorView(BrowserEndpoint):

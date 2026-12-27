@@ -9,6 +9,8 @@ Use the [browser session contract](session.md) for CSRF and cookies. Every endpo
 | login/ | email, password, optional enroll=true | 202 with challenge when MFA is needed. Initial enrollment also returns setup_key. No session is issued at this stage. |
 | mfa/verify/ | challenge, code | 200 with access and HttpOnly refresh cookie. First enrollment also returns recovery_codes once. Invalid or consumed proof returns 401. |
 
+Pending [administrator invitations](onboarding.md) use a separate one-use setup proof. Forgot password resends a setup link while their password is unusable.
+
 ## Local prerequisites
 
 - The user, authenticator, recovery code and session schema must be reviewed and migrated before testing login or reset. Task 4 adds two tables and LoginSession.mfa_verified. Existing local authentication also uses this schema.
@@ -22,3 +24,5 @@ Use the [browser session contract](session.md) for CSRF and cookies. Every endpo
 ## Remaining verification
 
 Use isolated PostgreSQL and a synthetic mailbox to verify reset expiry, repeated reset, simultaneous submissions, revoked sessions, staff enforcement, encrypted enrollment, replay rejection, recovery-code reuse, throttling and browser recovery after reload. Real deployment needs an approved key rotation and factor recovery procedure, trusted enrollment policy, audit and shared abuse controls.
+
+For [public company applicants](onboarding.md), a reserved identity alone cannot receive a setup link through Forgot password. Resends require an outstanding invitation and an active company membership under directory RLS.

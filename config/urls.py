@@ -16,3 +16,4 @@ if settings.BROWSER_AUTH_ENABLED:
     urlpatterns.append(path("api/v1/auth/", include("src.user_app.urls")))
     urlpatterns.append(path("api/v1/tenants/", include("src.tenant_app.urls")))
     urlpatterns.append(path("api/v1/tenants/<uuid:tenant_id>/", include("src.role_app.urls")))
+    urlpatterns.append(path("api/v1/tenants/<uuid:tenant_id>/", include("src.organization_app.urls")))

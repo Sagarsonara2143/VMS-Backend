@@ -1,0 +1,49 @@
+# Diagnosing a company directory 503
+
+A successful login and a successful readiness probe do not verify tenant tables or row-level security. The directory checks both tables under the actual database login. Missing schema, missing access or an RLS bypass fails closed with HTTP 503. A healthy account without memberships receives HTTP 200 and an empty results list.
+
+## Review before changing anything
+
+Use the backend virtual environment. These checks do not apply migrations.
+
+```bash
+python manage.py check
+python manage.py showmigrations
+python manage.py migrate --plan
+python manage.py check_tenant_setup
+```
+
+Run the last check under the **application** database role. It checks directory table presence, SELECT privileges, policy names and effective RLS. It does not certify all policies or test isolation. The earlier user migrations are unchanged.
+
+## Pending database work
+
+1. Review all five new initial migrations and the four policy migrations. The directory policies are in tenant_app 0002, the role policies in role_app 0002, the onboarding policies in tenant_app 0003 and the organization and gate policies in organization_app 0002. Review dependencies, reverse SQL and grants together.
+2. After separate approval, use the schema owner in an isolated development database to apply the reviewed graph with `python manage.py migrate`. Do not fake migrations. Keep application traffic stopped during schema and grant changes. Never grant the application schema ownership.
+3. After separate approval, create a dedicated restricted login for the application. The following is a review example for a dedicated local database with the default public schema. Verify actual schema names and existing privileges first. Use a secure interactive password prompt or secret manager. Do not put passwords in SQL, shell history or documentation.
+
+```sql
+CREATE ROLE vms_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+GRANT USAGE ON SCHEMA public TO vms_runtime;
+GRANT SELECT ON django_migrations, django_content_type, auth_permission,
+  user_app_user_user_permissions, billing_app_planvalidation TO vms_runtime;
+GRANT SELECT, INSERT ON user_app_user TO vms_runtime;
+GRANT UPDATE (password, last_login) ON user_app_user TO vms_runtime;
+GRANT SELECT, INSERT, UPDATE ON user_app_loginsession, user_app_authenticator,
+  user_app_accountinvitation TO vms_runtime;
+GRANT SELECT, INSERT, DELETE ON user_app_recoverycode TO vms_runtime;
+GRANT SELECT, INSERT ON tenant_app_tenant, tenant_app_membership,
+  tenant_app_companyapplication, role_app_role, role_app_rolepermission TO vms_runtime;
+GRANT UPDATE (tenant_id) ON tenant_app_companyapplication TO vms_runtime;
+GRANT UPDATE (status, updated_at) ON tenant_app_tenant TO vms_runtime;
+GRANT SELECT, INSERT, DELETE ON role_app_assignment, organization_app_branchaccess TO vms_runtime;
+GRANT SELECT, INSERT, UPDATE ON organization_app_branch, organization_app_department,
+  organization_app_designation, organization_app_employee, gate_app_gate TO vms_runtime;
+GRANT INSERT ON tenant_app_companyevent, role_app_roleevent, organization_app_masterevent TO vms_runtime;
+GRANT USAGE ON SEQUENCE user_app_authenticator_id_seq, user_app_recoverycode_id_seq,
+  role_app_assignment_id_seq, role_app_rolepermission_id_seq,
+  organization_app_branchaccess_id_seq TO vms_runtime;
+```
+
+In psql, use `\password vms_runtime` to set the password privately. Ensure CONNECT is available on the intended development database only. Check inherited PUBLIC privileges including schema CREATE. Use the restricted POSTGRES_USER and POSTGRES_PASSWORD for the running application, keep migration credentials separate and restart Django. A role with SUPERUSER or BYPASSRLS fails the check even with FORCE ROW LEVEL SECURITY.
+
+4. Run `python manage.py check_tenant_setup` again. Confirm both an empty membership list and two-company isolation using synthetic accounts. Verify denied direct requests, cross-tenant foreign keys, transaction cleanup and PostgreSQL role privileges. Test the billing-gated onboarding service separately. A Django superuser is an application identity and must not require a PostgreSQL superuser login.

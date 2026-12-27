@@ -1,8 +1,14 @@
 # VMS-Backend
 
-**Task 6 — [Tenant roles and permissions](docs/contracts/roles.md).** Development APIs and React support permission discovery, role lists, custom role creation and grant or revoke operations. Protected Client Super Admin provisioning, database activation, organization-level scope and live verification remain pending.
+**Task 9 — [Public company registration](docs/contracts/onboarding.md).** Open Register your company before signing in. Choose the company time zone from the server list for future local reports. Verify the administrator email to submit a pending application. This reuses the existing schema and grants no access. Run a local mail catcher on port 1025 and test expiry, duplicate submission and approval with synthetic data. Billing validation and provider approval are still required.
 
-**Task 5 — [Company selection](docs/contracts/tenants.md).** The authenticated directory and React selector require active memberships, the tenant schema and enforced PostgreSQL RLS. The policy definitions are prepared only. A role that bypasses RLS receives 503. Live isolation verification, company provisioning and branch scope remain pending.
+**Task 8 — [Organization settings](docs/contracts/masters.md).** Branches, departments, designations, employee hosts, gates and branch grants are connected to React. [Database setup and 503 diagnostics](docs/tenant-setup.md) cover the prepared migrations and the restricted runtime role. No migrations were applied. Live isolation checks, imports and gate QR workflows remain pending.
+
+**Task 7 — [Company onboarding](docs/contracts/onboarding.md).** Signed-in registration and authorized provider review are connected to React. Applications remain pending until billing validates a plan and a provider approves activation. New administrators receive single-use invitations. Billing evidence ingestion, schema activation, SMTP and live verification remain pending.
+
+**Task 6 — [Tenant roles and permissions](docs/contracts/roles.md).** Development APIs and React support permission discovery, role lists, custom role creation and grant or revoke operations. Database activation and live verification remain pending.
+
+**Task 5 — [Company selection](docs/contracts/tenants.md).** The authenticated directory and React selector require active memberships, the tenant schema and enforced PostgreSQL RLS. The policy definitions are prepared only. A role that bypasses RLS receives 503. Live isolation verification remains pending.
 
 **Task 4 — [Password recovery and MFA](docs/contracts/recovery.md).** Development APIs and React forms are connected. The schema adds authenticator and recovery-code tables and a session flag. Review and apply migrations before using login, including existing accounts. MFA needs PyOTP, cryptography and a dedicated Fernet key. Local reset delivery needs an SMTP catcher. Live verification remains pending.
 

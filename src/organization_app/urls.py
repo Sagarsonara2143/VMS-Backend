@@ -1,0 +1,25 @@
+"""Explicit resource paths for the shared master maintenance workflow."""
+
+from django.urls import path
+
+from src.gate_app.models import Gate
+from .models import Branch, Department, Designation, Employee
+from .serializers.masters import (
+    BranchSerializer, DepartmentSerializer, DesignationSerializer, EmployeeSerializer, GateSerializer,
+)
+from .views.masters import BranchAccessView, MasterView
+
+app_name = "organization_app"
+urlpatterns = [path("branches/<uuid:pk>/access/", BranchAccessView.as_view(), name="branch-access")]
+for resource, model, serializer in (
+    ("branches", Branch, BranchSerializer),
+    ("departments", Department, DepartmentSerializer),
+    ("designations", Designation, DesignationSerializer),
+    ("employees", Employee, EmployeeSerializer),
+    ("gates", Gate, GateSerializer),
+):
+    view = MasterView.as_view(model=model, serializer=serializer)
+    urlpatterns.extend([
+        path(f"{resource}/", view, name=resource),
+        path(f"{resource}/<uuid:pk>/", view, name=f"{resource}-detail"),
+    ])

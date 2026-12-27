@@ -1,0 +1,95 @@
+"""DB-free API contract and permission checks for organization masters."""
+
+from contextlib import nullcontext
+from io import StringIO
+from unittest.mock import patch
+from uuid import uuid4
+
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import SimpleTestCase
+from rest_framework.test import APIClient
+
+from src.role_app.enums import Permission
+from src.role_app.exception import RoleAccessDenied, RoleTargetUnavailable
+from src.role_app.services.access import Actor
+from src.user_app.models import User
+from ..models import Branch, Department, Employee
+from ..services import masters
+
+SERVICE = "src.organization_app.services.masters."
+
+
+class MasterTests(SimpleTestCase):
+    def setUp(self) -> None:
+        self.user = User(email="person@example.org")
+        self.actor = Actor(self.user.pk, uuid4(), "test")
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.user)
+        self.base = f"/api/v1/tenants/{self.actor.tenant_id}/"
+        self.fields = dict(name="Plant", code="PLANT", kind="plant", address="Street")
+
+    def test_anonymous_denied(self) -> None:
+        self.assertEqual(APIClient().get(self.base + "branches/").status_code, 401)
+
+    def test_branch_creation_and_scoped_identity(self) -> None:
+        with patch(SERVICE + "save_master", return_value=Branch(**self.fields)) as save:
+            response = self.client.post(self.base + "branches/", self.fields, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(save.call_args.args[0].tenant_id, self.actor.tenant_id)
+        self.assertNotIn("tenant_id", response.json())
+
+    def test_reject_privileged_fields_and_unknown_choice(self) -> None:
+        for extra in ({"tenant_id": str(uuid4())}, {"id": str(uuid4())}, {"kind": "invalid"}):
+            response = self.client.post(self.base + "branches/", self.fields | extra, format="json")
+            self.assertEqual(response.status_code, 400)
+
+    def test_branch_operator_cannot_create_branches(self) -> None:
+        with patch(SERVICE + "master_scope", return_value=nullcontext({Permission.BRANCH})):
+            response = self.client.post(self.base + "branches/", self.fields, format="json")
+            self.assertEqual(response.status_code, 403)
+
+    def test_cross_branch_reference_rejected(self) -> None:
+        employee = Employee(branch_id=uuid4(), department_id=uuid4(), designation_id=uuid4())
+        with patch(SERVICE + "scoped") as scoped:
+            scoped.return_value.filter.return_value.filter.return_value.first.side_effect = [
+                Branch(), None
+            ]
+            with self.assertRaises(RoleTargetUnavailable):
+                masters._validate(employee, self.actor, {Permission.BRANCH})
+            scoped.assert_called_with(Department, self.actor, {Permission.BRANCH})
+            scoped.return_value.filter.assert_any_call(is_active=True, branch_id=employee.branch_id)
+
+    def test_grant_requires_both_permissions(self) -> None:
+        for grant in (Permission.ORGANIZATION, Permission.BRANCH, Permission.ASSIGN):
+            with patch(SERVICE + "master_scope", return_value=nullcontext({grant})):
+                with self.assertRaises(RoleAccessDenied):
+                    masters.branch_access(self.actor, uuid4(), email=self.user.email, grant=True)
+
+    def test_delete_deactivates(self) -> None:
+        uid = uuid4()
+        with patch(SERVICE + "save_master") as save:
+            response = self.client.delete(self.base + f"employees/{uid}/")
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(save.call_args.args[2:], ({"is_active": False}, uid))
+
+    def test_gate_direction_required(self) -> None:
+        response = self.client.post(
+            self.base + "gates/",
+            {"name": "North", "code": "N", "branch_id": str(uuid4()), "kind": "main"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 400)
+
+    def test_directory_diagnostic(self) -> None:
+        with patch("src.tenant_app.management.commands.check_tenant_setup.connection") as db:
+            cursor = db.cursor.return_value.__enter__.return_value
+            cursor.fetchone.side_effect = [(True,), None, None]
+            with self.assertRaises(CommandError) as error:
+                call_command("check_tenant_setup", stdout=StringIO())
+            self.assertIn("bypasses RLS", str(error.exception))
+            self.assertIn("tenant_app_tenant missing", str(error.exception))
+            cursor.fetchone.side_effect = [(False,), (True, True, True), (True, True, True)]
+            output = StringIO()
+            call_command("check_tenant_setup", stdout=output)
+            self.assertIn("passed", output.getvalue())

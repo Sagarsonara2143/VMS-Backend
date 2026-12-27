@@ -54,7 +54,10 @@ def settings_for(
             "rest_framework",
             "src.user_app",
             "src.tenant_app",
+            "src.billing_app",
             "src.role_app",
+            "src.organization_app",
+            "src.gate_app",
         ],
         "MIDDLEWARE": [
             "common.middleware.correlation.request_id",
@@ -96,7 +99,11 @@ def settings_for(
             "DEFAULT_AUTHENTICATION_CLASSES": (
                 ["src.user_app.authentication.SessionAuthentication"] if not production else []
             ),
-            "DEFAULT_THROTTLE_RATES": {"anon": "10/min", "recovery": "5/min", "factor": "10/min"},
+            "DEFAULT_THROTTLE_RATES": {
+                "anon": "10/min", "recovery": "5/min", "factor": "10/min",
+                "company_submit": "5/hour", "registration_send": "5/hour",
+                "registration_verify": "10/min",
+            },
             "NUM_PROXIES": 0,
             "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
             "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
