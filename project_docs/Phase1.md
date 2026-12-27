@@ -1,6 +1,12 @@
 # VMS V9 — Phase 1 backend overview
 
-**Task 3 — Development sessions.** [Login, refresh, identity and logout](../docs/contracts/session.md) are wired to React. PostgreSQL schema approval, runtime checks and live browser verification remain open. Production authentication, tenant grants, recovery and MFA remain pending.
+**Task 6 — [Tenant roles and permissions](../docs/contracts/roles.md).** Development APIs and React support permission discovery, role lists, custom role creation and grant or revoke operations. Protected Client Super Admin provisioning, database activation, organization-level scope and live verification remain pending.
+
+**Task 5 — [Company selection](../docs/contracts/tenants.md).** The authenticated directory and React selector require active memberships, the tenant schema and enforced PostgreSQL RLS. The policy definitions are prepared only. A role that bypasses RLS receives 503. Live isolation verification, company provisioning and branch scope remain pending.
+
+**Task 4 — [Password recovery and MFA](../docs/contracts/recovery.md).** Development APIs and React forms are connected. The schema adds authenticator and recovery-code tables and a session flag. Review and apply migrations before using login, including existing accounts. MFA needs PyOTP, cryptography and a dedicated Fernet key. Local reset delivery needs an SMTP catcher. Live verification remains pending.
+
+**Task 3 — Development sessions.** [Login, refresh, identity and logout](../docs/contracts/session.md) are wired to React. PostgreSQL schema approval, runtime checks and live browser verification remain open. Production authentication and tenant grants remain pending.
 
 **Task 2 — Identity and sign-in layout.** The [global identity decision](../docs/decisions/global-identity.md) establishes one email per account with separate tenant memberships. Django uses the normalized email identifier. Task 3 connects the form to session issuance.
 

@@ -1,5 +1,11 @@
 # VMS-Backend
 
+**Task 6 — [Tenant roles and permissions](docs/contracts/roles.md).** Development APIs and React support permission discovery, role lists, custom role creation and grant or revoke operations. Protected Client Super Admin provisioning, database activation, organization-level scope and live verification remain pending.
+
+**Task 5 — [Company selection](docs/contracts/tenants.md).** The authenticated directory and React selector require active memberships, the tenant schema and enforced PostgreSQL RLS. The policy definitions are prepared only. A role that bypasses RLS receives 503. Live isolation verification, company provisioning and branch scope remain pending.
+
+**Task 4 — [Password recovery and MFA](docs/contracts/recovery.md).** Development APIs and React forms are connected. The schema adds authenticator and recovery-code tables and a session flag. Review and apply migrations before using login, including existing accounts. MFA needs PyOTP, cryptography and a dedicated Fernet key. Local reset delivery needs an SMTP catcher. Live verification remains pending.
+
 See the [Phase 1 overview](project_docs/Phase1.md) and [paired implementation plan](project_docs/Phase1-Implementation-Plan.md).
 
 ## Application structure

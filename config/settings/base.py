@@ -53,6 +53,8 @@ def settings_for(
             "django.contrib.contenttypes",
             "rest_framework",
             "src.user_app",
+            "src.tenant_app",
+            "src.role_app",
         ],
         "MIDDLEWARE": [
             "common.middleware.correlation.request_id",

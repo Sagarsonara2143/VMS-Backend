@@ -1,6 +1,12 @@
 # VMS V9 — Phase 1 backend implementation plan
 
-**Task 3 — Development sessions.** [Login, refresh, identity and logout](../docs/contracts/session.md) are wired to React. PostgreSQL schema approval, runtime checks and live browser verification remain open. Production authentication, tenant grants, recovery and MFA remain pending.
+**Task 6 — [Tenant roles and permissions](../docs/contracts/roles.md).** Development APIs and React support permission discovery, role lists, custom role creation and grant or revoke operations. Protected Client Super Admin provisioning, database activation, organization-level scope and live verification remain pending.
+
+**Task 5 — [Company selection](../docs/contracts/tenants.md).** The authenticated directory and React selector require active memberships, the tenant schema and enforced PostgreSQL RLS. The policy definitions are prepared only. A role that bypasses RLS receives 503. Live isolation verification, company provisioning and branch scope remain pending.
+
+**Task 4 — [Password recovery and MFA](../docs/contracts/recovery.md).** Development APIs and React forms are connected. The schema adds authenticator and recovery-code tables and a session flag. Review and apply migrations before using login, including existing accounts. MFA needs PyOTP, cryptography and a dedicated Fernet key. Local reset delivery needs an SMTP catcher. Live verification remains pending.
+
+**Task 3 — Development sessions.** [Login, refresh, identity and logout](../docs/contracts/session.md) are wired to React. PostgreSQL schema approval, runtime checks and live browser verification remain open. Production authentication and tenant grants remain pending.
 
 **Task 2 — Identity and sign-in layout.** The [global identity decision](../docs/decisions/global-identity.md) establishes one email per account with separate tenant memberships. Django uses the normalized email identifier. Task 3 connects the form to session issuance. Verify serializer and manager behavior, then test PostgreSQL uniqueness and canonical formatting after migration approval.
 
@@ -46,7 +52,7 @@ Start with steps 1–4 and the basic session portion of step 5. Use synthetic lo
 | Request under /api/v1/ | React action | Expected result |
 |---|---|---|
 | GET auth/csrf/ | Initialize form or reload | 200 with CSRF token for X-CSRFToken |
-| POST auth/login/ | Submit email and password | 200 with access and refresh cookie. MFA challenge pending |
+| POST auth/login/ | Submit email and password | 200 with access and refresh cookie. 202 when MFA is required |
 | GET auth/me/ | Load authenticated shell | 200 with safe identity and authorized context only |
 | POST auth/refresh/ | Restore on reload or recover once from expiry | 200 with new access and rotated cookie, 401 clears session |
 | POST auth/logout/ | Sign out | 204 after revocation and cookie removal |
@@ -54,7 +60,7 @@ Start with steps 1–4 and the basic session portion of step 5. Use synthetic lo
 | POST auth/reset-password/ | Submit single-use proof and new password | 204 and revoke prior sessions |
 | POST auth/mfa/verify/ | Complete challenge | 200 only after verified TOTP or unused recovery code |
 
-The last three routes complete step 5 after the basic flow. Confirm tenant selection, session lifetimes and MFA enrollment policy before finalizing the schema. Map 400 field errors, generic 401, 403 denial and 429 retry guidance to the form. Use code, message, errors and request_id for API failures.
+The last three routes complete step 5 after the basic flow. Confirm tenant selection and production session and MFA policies before rollout. Map 400 field errors, generic 401, 403 denial and 429 retry guidance to the form. Use code, message, errors and request_id for API failures.
 
 **First acceptance run** — Open React, submit invalid credentials, sign in successfully, load the protected identity view, reload, expire access during two requests, verify one refresh, log out and reload. Confirm the old refresh fails and the next user sees no previous data. Test unavailable API and CSRF rejection. Record the API test and browser evidence together.
 
@@ -104,6 +110,7 @@ Local development reads the backend root `.env` as a fallback for shell variable
 
 - [ ] Put custom authentication failures in `src/user_app/exception.py` and reusable role policies in `src/role_app/permissions.py` as needed. Verify that login errors do not reveal account existence.
 - [ ] Create identity and revocable session records. Serialize refresh rotation, reject replay, limit attempts and audit without credentials. Complete reset, TOTP, recovery codes and scoped grants.
+- [ ] Verify effective permissions, role creation, protected system roles, audit rollback and assignment revocation across two tenants with the restricted PostgreSQL role and React.
 - [ ] Wire features/auth and pages/auth to the first contract. Coordinate concurrent refresh and discard late responses after logout.
 
 **Done when** the first acceptance run passes plus MFA enforcement, reset, replay, direct denial and recovery tests.
@@ -112,6 +119,7 @@ Local development reads the backend root `.env` as a fallback for shell variable
 
 **PR-01–04 · Requires** step 5 and provisioning contracts. **Backend files** — `src/tenant_app`, `src/user_app`.
 
+- [ ] Review and activate the directory policies through Django migrations. Verify tenant switching, stale responses, denied access and database connection reuse against the restricted runtime role.
 - [ ] Provision tenant and initial administrator atomically. Enforce code uniqueness, lifecycle, membership and tenant_id RLS with transaction-local scope. Restrict provider operations.
 - [ ] Connect company applications, activation and context switching. Recheck permissions on every switch.
 

@@ -71,3 +71,42 @@ class SessionTests(TestCase):
             self.assertEqual(response.status_code, 401)
             self.assertEqual(response.json()["code"], "unauthorized")
             self.assertNotIn(REFRESH_COOKIE, response.cookies)
+
+    def test_reset_ends_session_and_cannot_be_replayed(self) -> None:
+        from django.contrib.auth.tokens import default_token_generator
+
+        access = self.login()
+        body = {
+            "uid": str(self.user.pk),
+            "token": default_token_generator.make_token(self.user),
+            "new_password": token_urlsafe(),
+        }
+        self.assertEqual(self.post("reset-password", **body).status_code, 204)
+        self.assertEqual(self.post("reset-password", **body).status_code, 400)
+        self.assertEqual(self.profile(access).status_code, 401)
+        self.assertEqual(self.post("refresh").status_code, 401)
+
+    def test_enrollment_challenge_and_recovery_are_single_use(self) -> None:
+        import pyotp
+        from cryptography.fernet import Fernet
+
+        credentials = {"email": self.user.email, "password": self.password}
+        with self.settings(VMS_MFA_KEY=Fernet.generate_key().decode()):
+            enrollment = self.post("login", **credentials, enroll=True)
+            self.assertEqual(enrollment.status_code, 202)
+            self.assertNotIn(REFRESH_COOKIE, enrollment.cookies)
+            pending = enrollment.json()
+            code = pyotp.TOTP(pending["setup_key"]).now()
+            confirmed = self.post("mfa/verify", challenge=pending["challenge"], code=code)
+            self.assertEqual(confirmed.status_code, 200)
+            backup = confirmed.json()["recovery_codes"][0]
+            self.assertEqual(
+                self.post("mfa/verify", challenge=pending["challenge"], code=backup).status_code,
+                401,
+            )
+            for expected in (200, 401):
+                challenge = self.post("login", **credentials).json()
+                self.assertEqual(set(challenge), {"challenge"})
+                result = self.post("mfa/verify", **challenge, code=backup)
+                self.assertEqual(result.status_code, expected)
+                self.assertNotIn("recovery_codes", result.json())
