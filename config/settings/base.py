@@ -4,8 +4,11 @@ import os
 from collections import ChainMap
 from collections.abc import Mapping
 from datetime import timedelta
+from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
+
+from .mail import mail_settings
 
 
 def settings_for(
@@ -38,10 +41,11 @@ def settings_for(
         "REQUIRE_STAFF_MFA": staff_mfa == "true",
         "FRONTEND_ORIGIN": origin,
         "PASSWORD_RESET_TIMEOUT": 1800,
-        "EMAIL_HOST": "127.0.0.1",
-        "EMAIL_PORT": 1025,
-        "EMAIL_TIMEOUT": 3,
-        "DEFAULT_FROM_EMAIL": "no-reply@vms.invalid",
+        "TEMPLATES": [{
+            "BACKEND": "django.template.backends.django.DjangoTemplates",
+            "DIRS": [Path(__file__).resolve().parents[2] / "templates"],
+        }],
+        **mail_settings(environment, production=production),
         "SECRET_KEY": required("DJANGO_SECRET_KEY"),
         "DEBUG": False,
         "ALLOWED_HOSTS": allowed_hosts,

@@ -9,10 +9,10 @@ from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import PasswordResetTokenGenerator
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from common.mail import send_notification
 from src.tenant_app.exception import IsolationUnavailableError
 from src.tenant_app.services.context import has_active_membership
 
@@ -32,10 +32,18 @@ invitation_token = InvitationToken()
 def _send(user: User) -> None:
     fragment = urlencode({"uid": user.pk, "token": invitation_token.make_token(user)})
     link = f"{settings.FRONTEND_ORIGIN}/#invite?{fragment}"
-    try:
-        send_mail("Set up your VMS account", f"Choose your password at {link}", None, [user.email])
-    except OSError:
-        logger.warning("Invitation delivery unavailable actor=%s", user.pk)
+    send_notification(
+        recipient=user.email,
+        subject="Set up your VMS account",
+        heading="Welcome to VMS",
+        introduction=(
+            "Your company is active. Choose a password to finish setting up your administrator account. "
+            f"This single-use link expires in {settings.PASSWORD_RESET_TIMEOUT // 60} minutes."
+        ),
+        action="Set up my account",
+        link=link,
+        guidance="If you were not expecting this invitation, ignore it.",
+    )
 
 
 def reserve_applicant(email: str) -> User | None:

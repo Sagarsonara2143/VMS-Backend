@@ -1,0 +1,13 @@
+{% autoescape off %}{% if code %}Enter {{ code }} in VMS.
+
+{% endif %}{{ heading }}
+
+{{ introduction }}
+{% if link %}
+{{ action }}
+{{ link }}
+{% endif %}
+{{ guidance }}
+
+VMS | Visitor Management
+Automated message. Please do not reply.{% endautoescape %}

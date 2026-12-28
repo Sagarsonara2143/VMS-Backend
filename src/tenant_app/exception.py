@@ -27,3 +27,7 @@ class RegistrationUnavailable(Exception):
 
 class RegistrationCooldown(Exception):
     """A verification email was requested too recently."""
+
+    def __init__(self, wait: int) -> None:
+        self.wait = wait
+        super().__init__("Registration email cooldown is active.")

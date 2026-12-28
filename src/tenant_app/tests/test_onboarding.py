@@ -2,6 +2,7 @@
 
 from contextlib import nullcontext
 from secrets import token_urlsafe
+from time import time
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -114,6 +115,8 @@ class OnboardingTests(SimpleTestCase):
         self.actor.set_unusable_password()
         _send(self.actor)
         self.assertIn("/#invite?", mail.outbox[0].body)
+        self.assertTrue(mail.outbox[0].body_contains("Set up my account"))
+        self.assertTrue(mail.outbox[0].body_contains("30 minutes"))
         token = invitation_token.make_token(self.actor)
         self.assertFalse(default_token_generator.check_token(self.actor, token))
         self.assertTrue(invitation_token.check_token(self.actor, token))
@@ -201,11 +204,15 @@ class OnboardingTests(SimpleTestCase):
         client = APIClient()
         response = client.post(public, self.fields, format="json")
         self.assertEqual(response.status_code, 202)
-        self.assertEqual(response.json()["data"], {"accepted": True})
+        self.assertEqual(response.json()["data"], {
+            "accepted": True, "expires_in": 600, "resend_after": 60,
+        })
         self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(mail.outbox[0].to, [self.actor.email])
         self.assertEqual(client.post(public, self.fields, format="json").status_code, 429)
         code = mail.outbox[0].body.split()[1]
+        self.assertIn(code, mail.outbox[0].alternatives[0].content)
+        self.assertNotIn(code, mail.outbox[0].subject)
 
         def verify(fields):
             return client.post(public + "verify/", {
@@ -227,6 +234,13 @@ class OnboardingTests(SimpleTestCase):
             self.assertEqual(result.status_code, 201)
             self.assertEqual(result.json()["data"], {"status": "pending"})
             self.assertEqual(verify(self.fields).status_code, 400)
+            self.assertEqual(len(mail.outbox), 2)
+            receipt = mail.outbox[1]
+            self.assertEqual(receipt.to, [self.actor.email])
+            self.assertTrue(receipt.body_contains("Company code: example"))
+            self.assertTrue(receipt.body_contains("billing validation"))
+            self.assertNotIn(code, receipt.body)
+            self.assertNotIn(code, receipt.alternatives[0].content)
             reserve.assert_called_once_with(self.actor.email)
             scope.assert_called_once_with(self.actor, provider=False)
             create.assert_called_once()
@@ -237,7 +251,7 @@ class OnboardingTests(SimpleTestCase):
 
         cache.clear()
         self.addCleanup(cache.clear)
-        with patch("src.tenant_app.services.registration.send_mail", side_effect=OSError("private")):
+        with patch("common.mail.send_mail", side_effect=OSError("private")):
             for _ in range(2):
                 response = APIClient().post("/api/v1/tenants/registration/", self.fields, format="json")
                 self.assertEqual(response.status_code, 503)
@@ -294,3 +308,62 @@ class OnboardingTests(SimpleTestCase):
             result = actor.post(path, self.fields | {"timezone": "ABC"}, format="json")
             self.assertEqual(result.status_code, 400)
             self.assertIn("timezone", result.json()["data"]["errors"])
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_resend_reports_remaining_wait_and_replaces_only_after_delivery(self) -> None:
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        public = "/api/v1/tenants/registration/"
+        client = APIClient()
+        clock = "src.tenant_app.services.registration.time"
+
+        def send():
+            return client.post(public, self.fields, format="json")
+
+        def verify(index):
+            return client.post(public + "verify/", {
+                "application": self.fields,
+                "verification_code": mail.outbox[index].body.split()[1],
+            }, format="json")
+
+        with patch(clock, return_value=1000):
+            self.assertEqual(send().status_code, 202)
+        with patch(clock, return_value=1025):
+            limited = send()
+            self.assertEqual(limited.status_code, 429)
+            self.assertEqual(limited["Retry-After"], "35")
+        self.assertEqual(len(mail.outbox), 1)
+        # Expire the cooldown without waiting or altering the proof TTL.
+        with patch("time.time", return_value=time() + 65):
+            self.assertEqual(send().status_code, 202)
+        with patch("src.tenant_app.services.registration.submit_verified") as submit:
+            self.assertEqual(verify(0).status_code, 400)
+            submit.assert_not_called()
+            self.assertEqual(verify(1).status_code, 201)
+            self.assertEqual(verify(1).status_code, 400)
+            submit.assert_called_once()
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+    def test_failed_resend_preserves_unexpired_code(self) -> None:
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        public = "/api/v1/tenants/registration/"
+        client = APIClient()
+        with patch("src.tenant_app.services.registration.REGISTRATION_COOLDOWN", 0):
+            self.assertEqual(client.post(public, self.fields, format="json").status_code, 202)
+        with patch("common.mail.send_mail", side_effect=OSError):
+            self.assertEqual(client.post(public, self.fields, format="json").status_code, 503)
+        with (
+            patch("src.tenant_app.services.registration.submit_verified"),
+            patch("common.mail.send_mail", side_effect=OSError("private")),
+            self.assertLogs("common.mail", level="WARNING") as logs,
+        ):
+            response = client.post(public + "verify/", {
+                "application": self.fields, "verification_code": mail.outbox[0].body.split()[1],
+            }, format="json")
+        self.assertEqual(response.status_code, 201)
+        self.assertNotIn("private", str(logs.output))

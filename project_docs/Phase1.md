@@ -1,8 +1,12 @@
 # VMS V9 — Phase 1 backend overview
 
+**Email delivery — [Gmail SMTP setup](../docs/local-mail.md).** Verification, application receipts, invitations and recovery share HTML and plain-text templates. After public verification, search **Company applications** by code with the applicant account or an authorized provider account. New administrators receive a setup link only after activation. Set `VMS_EMAIL_MODE=smtp` for Gmail and run `python manage.py check_local_mail --gmail` to verify authentication without sending mail. Use `VMS_EMAIL_MODE=console` for a private, interactive development preview without delivery. Local catcher mode remains the default.
+
+**Task 11 — [Verification email and resend](../docs/local-mail.md).** Check the local catcher with `python manage.py check_local_mail`. Django supplies expiry and resend timing to React. Test replacement, delivery failure, retry limits and expiry using synthetic accounts. The local mail catcher is an optional separate setup.
+
 **Task 10 — [Response format and session expiry](../docs/contracts/responses.md).** Deploy both clients and server together. Each JSON response has success, message and data. Empty actions now use HTTP 200. Completed authentication returns access and refresh tokens. Access lasts 15 minutes and the refresh deadline is seven days from login. Check errors, automatic rotation, expiry and replay before rollout.
 
-**Task 9 — [Public company registration](../docs/contracts/onboarding.md).** Open Register your company before signing in. The form groups Company, Location, Contact and Verify into four steps. Choose the company time zone from the server list for future local reports. Verify the administrator email to submit a pending application. This reuses the existing schema and grants no access. Run a local mail catcher on port 1025 and test expiry, duplicate submission and approval with synthetic data. Billing validation and provider approval are still required.
+**Task 9 — [Public company registration](../docs/contracts/onboarding.md).** Open Register your company before signing in. The form groups Company, Location, Contact and Verify into four steps. Choose the company time zone from the server list for future local reports. Verify the administrator email to submit a pending application. This reuses the existing schema and grants no access. Choose Gmail, console preview or a local mail catcher and test expiry, duplicate submission and approval with synthetic data. Billing validation and provider approval are still required.
 
 **Task 8 — [Organization settings](../docs/contracts/masters.md).** Branches, departments, designations, employee hosts, gates and branch grants are connected to React. [Database setup and 503 diagnostics](../docs/tenant-setup.md) cover the prepared migrations and the restricted runtime role. No migrations were applied. Live isolation checks, imports and gate QR workflows remain pending.
 
@@ -12,7 +16,7 @@
 
 **Task 5 — [Company selection](../docs/contracts/tenants.md).** The authenticated directory and React selector require active memberships, the tenant schema and enforced PostgreSQL RLS. The policy definitions are prepared only. A role that bypasses RLS receives 503. Live isolation verification remains pending.
 
-**Task 4 — [Password recovery and MFA](../docs/contracts/recovery.md).** Development APIs and React forms are connected. The schema adds authenticator and recovery-code tables and a session flag. Review and apply migrations before using login, including existing accounts. MFA needs PyOTP, cryptography and a dedicated Fernet key. Local reset delivery needs an SMTP catcher. Live verification remains pending.
+**Task 4 — [Password recovery and MFA](../docs/contracts/recovery.md).** Development APIs and React forms are connected. The schema adds authenticator and recovery-code tables and a session flag. Review and apply migrations before using login, including existing accounts. MFA needs PyOTP, cryptography and a dedicated Fernet key. Reset emails use the configured mail backend. Live verification remains pending.
 
 **Task 3 — Development sessions.** [Login, refresh, identity and logout](../docs/contracts/session.md) are wired to React. PostgreSQL schema approval, runtime checks and live browser verification remain open. Production authentication and tenant grants remain pending.
 

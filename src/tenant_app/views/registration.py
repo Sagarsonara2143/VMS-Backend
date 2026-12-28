@@ -7,7 +7,7 @@ from rest_framework.throttling import ScopedRateThrottle
 
 from src.user_app.views.session import BrowserEndpoint
 
-from ..constants import REGISTRATION_COOLDOWN
+from ..constants import REGISTRATION_COOLDOWN, REGISTRATION_TTL
 from ..exception import (
     ApplicationConflict,
     InvalidRegistrationCode,
@@ -25,7 +25,7 @@ class PublicRegistrationEndpoint(BrowserEndpoint):
 
     def handle_exception(self, exc: Exception) -> Response:
         if isinstance(exc, RegistrationCooldown):
-            exc = Throttled(wait=REGISTRATION_COOLDOWN)
+            exc = Throttled(wait=exc.wait)
         elif isinstance(exc, InvalidRegistrationCode):
             exc = ValidationError({"verification_code": ["Invalid or expired code."]})
         elif isinstance(exc, (RegistrationUnavailable, IsolationUnavailableError, ApplicationConflict)):
@@ -42,7 +42,11 @@ class RegistrationView(PublicRegistrationEndpoint):
         form = ApplicationInput(data=request.data)
         form.is_valid(raise_exception=True)
         registration.request_code(form.validated_data)
-        return Response({"accepted": True}, status=202)
+        return Response({
+            "accepted": True,
+            "expires_in": REGISTRATION_TTL,
+            "resend_after": REGISTRATION_COOLDOWN,
+        }, status=202)
 
 
 class VerifyRegistrationView(PublicRegistrationEndpoint):

@@ -7,10 +7,10 @@ from uuid import UUID
 from django.conf import settings
 from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.tokens import default_token_generator
-from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from common.mail import send_notification
 from ..exception import InvalidReset
 from .invitations import resend_if_pending
 from ..models import Authenticator, LoginSession, User
@@ -28,10 +28,18 @@ def request_reset(email: str) -> None:
         return
     fragment = urlencode({"uid": user.pk, "token": default_token_generator.make_token(user)})
     link = f"{settings.FRONTEND_ORIGIN}/#reset?{fragment}"
-    try:
-        send_mail("Reset your VMS password", f"Reset your password at {link}", None, [user.email])
-    except OSError:
-        logger.warning("Password recovery mail delivery unavailable")
+    send_notification(
+        recipient=user.email,
+        subject="Reset your VMS password",
+        heading="Reset your password",
+        introduction=(
+            "We received a request to reset your VMS password. "
+            f"This single-use link expires in {settings.PASSWORD_RESET_TIMEOUT // 60} minutes."
+        ),
+        action="Reset my password",
+        link=link,
+        guidance="If you did not request this, ignore this email. Your password will stay the same.",
+    )
 
 
 @transaction.atomic
