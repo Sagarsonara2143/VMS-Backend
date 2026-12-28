@@ -1,4 +1,4 @@
-"""Provider-authorized company activation and idempotent lifecycle changes."""
+"""Payment-driven provisioning and provider-controlled lifecycle changes."""
 
 import logging
 from collections.abc import Iterator
@@ -37,7 +37,10 @@ def _transaction() -> Iterator[None]:
             yield
     except IntegrityError as exc:
         constraint = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
-        if constraint in {"application_code_unique", "tenant_code_unique"}:
+        if constraint in {
+            "application_code_unique", "tenant_code_unique", "one_company_per_admin_email",
+            "membership_one_company",
+        }:
             raise ApplicationConflict from exc
         raise IsolationUnavailableError from exc
     except DatabaseError as exc:
@@ -90,21 +93,20 @@ def list_applications(
         return provider, count, rows, totals
 
 
-def submit(*, actor: User, fields: dict, request_id: str) -> CompanyApplication:
-    """Untrusted submissions never create users, grants or active companies."""
-    with _onboarding(actor) as provider:
-        if not provider and fields["admin_email"] != actor.email:
-            raise ProviderAccessDenied
-        return _record(actor, fields, request_id)
-
-
 def submit_verified(*, fields: dict, request_id: str) -> CompanyApplication:
     """Called only after email verification. Never assume a provider session."""
     with _transaction():
         actor = reserve_applicant(fields["admin_email"])
-        if not actor:
+        if not actor or actor.is_staff or actor.is_superuser or actor.has_usable_password():
             raise ApplicationConflict
         _set_scope(actor, provider=False)
+        if Membership.objects.filter(user=actor).exists():
+            raise ApplicationConflict
+        existing = CompanyApplication.objects.filter(applicant=actor, admin_email=actor.email).first()
+        if existing:
+            if existing.tenant_id or existing.code != fields["code"]:
+                raise ApplicationConflict
+            return existing
         return _record(actor, fields, request_id)
 
 
@@ -121,7 +123,8 @@ def _activate(application: CompanyApplication, actor: User, request_id: str) -> 
     if not has_valid_plan(application.pk):
         raise ApplicationConflict
     administrator = invite_or_get(application.admin_email)
-    if not administrator:
+    if (not administrator or administrator.is_staff or administrator.is_superuser
+            or administrator.pk != application.applicant_id):
         raise ApplicationConflict
     tenant_id = uuid4()
     _scope(actor.pk, tenant_id)
@@ -138,39 +141,51 @@ def _activate(application: CompanyApplication, actor: User, request_id: str) -> 
     )
 
 
+def provision_paid(application_id: UUID, order_id: UUID) -> None:
+    """Called inside reconciliation after locking the application and recording settlement."""
+    application = CompanyApplication.objects.select_related("applicant").get(pk=application_id)
+    if application.tenant_id:
+        return
+    actor = application.applicant
+    if actor.is_staff or actor.is_superuser or actor.email != application.admin_email:
+        raise ApplicationConflict
+    _set_scope(actor, provider=True)
+    request_id = str(order_id)
+    _activate(application, actor, request_id)
+    CompanyEvent.objects.create(
+        application=application, actor_id=actor.pk, request_id=request_id,
+        action=CompanyAction.ACTIVATE, reason="Automatic activation after Stripe settlement",
+    )
+
+
 def decide(
     *, actor: User, application_id: UUID, action: CompanyAction, reason: str, request_id: str
 ) -> CompanyApplication:
-    """Lock the application before provisioning. Never reactivate by retrying approval."""
+    """Only suspension and paid reactivation are manual operations."""
     with _onboarding(actor, manage=True):
         application = CompanyApplication.objects.select_for_update().filter(pk=application_id).first()
         if not application:
             raise TenantAccessDeniedError
         if not application.tenant_id:
-            if action != CompanyAction.ACTIVATE:
-                raise ApplicationConflict
-            _activate(application, actor, request_id)
-        else:
-            _scope(actor.pk, application.tenant_id)
-            tenant = Tenant.objects.select_for_update().get(pk=application.tenant_id)
-            application.tenant = tenant
-            if action == CompanyAction.ACTIVATE:
-                return application
-            transitions = {
-                CompanyAction.SUSPEND: (TenantStatus.ACTIVE, TenantStatus.SUSPENDED),
-                CompanyAction.REACTIVATE: (TenantStatus.SUSPENDED, TenantStatus.ACTIVE),
-            }
-            if action not in transitions:
-                raise ApplicationConflict
-            expected, target = transitions[action]
-            if tenant.status == target:
-                return application
-            if tenant.status != expected:
-                raise ApplicationConflict
-            if target == TenantStatus.ACTIVE and not has_valid_plan(application.pk):
-                raise ApplicationConflict
-            tenant.status = target
-            tenant.save(update_fields=["status", "updated_at"])
+            raise ApplicationConflict
+        _scope(actor.pk, application.tenant_id)
+        tenant = Tenant.objects.select_for_update().get(pk=application.tenant_id)
+        application.tenant = tenant
+        transitions = {
+            CompanyAction.SUSPEND: (TenantStatus.ACTIVE, TenantStatus.SUSPENDED),
+            CompanyAction.REACTIVATE: (TenantStatus.SUSPENDED, TenantStatus.ACTIVE),
+        }
+        if action not in transitions:
+            raise ApplicationConflict
+        expected, target = transitions[action]
+        if tenant.status == target:
+            return application
+        if tenant.status != expected:
+            raise ApplicationConflict
+        if target == TenantStatus.ACTIVE and not has_valid_plan(application.pk):
+            raise ApplicationConflict
+        tenant.status = target
+        tenant.save(update_fields=["status", "updated_at"])
         CompanyEvent.objects.create(
             application=application, actor_id=actor.pk, request_id=request_id,
             action=action, reason=reason,

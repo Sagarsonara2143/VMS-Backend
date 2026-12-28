@@ -35,6 +35,7 @@ class CompanyApplication(models.Model):
     class Meta:
         permissions = [("manage_companies", "Review and provision companies")]
         constraints = [
+            models.UniqueConstraint(Lower(Trim("admin_email")), name="one_company_per_admin_email"),
             models.UniqueConstraint(Lower(Trim("code")), name="application_code_unique"),
         ]
 

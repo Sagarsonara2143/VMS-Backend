@@ -9,7 +9,7 @@ Django renders `templates/email/notification.html` and `notification.txt` via `c
 | Message | When it is sent | Next step |
 |---|---|---|
 | Verification | Public registration or resend | Enter the code within 10 minutes. |
-| Receipt | After verified public submission commits | Save the company code. Billing and approval remain pending. |
+| Receipt | After verified public submission commits | Save the company code and private seven-day payment link. |
 | Invitation | New administrator after activation or eligible resend | Choose a password within 30 minutes. |
 | Password reset | Eligible account requests recovery | Reset within 30 minutes. |
 
@@ -81,7 +81,7 @@ Repeat the check. Open [the local inbox](http://127.0.0.1:8025/) on the same com
 1. Start Django with one development process and the React frontend. Open [Register your company](http://localhost:5173/#register). Complete Company, Location and Contact with synthetic data.
 2. Check for one message in the selected inbox or preview terminal. Verify shows the remaining validity and the wait before another send. Avoid reloading because the form is kept in memory.
 3. After the 60-second cooldown, choose **Resend code**. Check that the timer restarts, the previous entry clears and the previous code fails for unchanged details. A failed delivery leaves an earlier unexpired code valid. If rate limited, wait for the displayed delay.
-4. With an approved isolated test database, submit the latest code once. Verify a pending application and no active membership. Activation still requires billing validation and provider approval.
+4. With an approved isolated test database, submit the latest code once. Verify a pending application and no active membership. Confirmed subscription payment triggers activation and a separate password setup email.
 5. Check expiration after ten minutes. A Django restart clears local proof state. A browser timer is informational and Django validates every submission.
 
 See the [onboarding API](contracts/onboarding.md) and [recovery contract](contracts/recovery.md) for details.

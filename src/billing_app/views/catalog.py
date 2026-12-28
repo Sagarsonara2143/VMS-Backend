@@ -1,5 +1,7 @@
 """Billing endpoints never cache provider responses."""
 
+from uuid import UUID
+
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
 from rest_framework.exceptions import APIException, NotFound, PermissionDenied
@@ -10,7 +12,7 @@ from rest_framework.views import APIView
 from src.tenant_app.exception import IsolationUnavailableError, ProviderAccessDenied, TenantAccessDeniedError
 
 from ..exception import BillingConflict, BillingDenied, BillingUnavailable
-from ..serializers.catalog import CatalogQuery, PlanInput, PlanOutput
+from ..serializers.catalog import CatalogQuery, PlanInput, PlanOutput, PublicationInput
 from ..services import catalog
 
 
@@ -43,3 +45,21 @@ class PlansView(BillingEndpoint):
             actor=request.user, fields=form.validated_data, request_id=request.request_id
         )
         return Response(PlanOutput(plan).data, status=201)
+
+
+class PlanRevisionView(BillingEndpoint):
+    def post(self, request: Request, plan_id: UUID) -> Response:
+        form = PlanInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        plan = catalog.create_plan(
+            actor=request.user, replaces=plan_id, fields=form.validated_data, request_id=request.request_id
+        )
+        return Response(PlanOutput(plan).data, status=201)
+
+    def patch(self, request: Request, plan_id: UUID) -> Response:
+        form = PublicationInput(data=request.data)
+        form.is_valid(raise_exception=True)
+        plan = catalog.publish(
+            actor=request.user, plan_id=plan_id, fields=form.validated_data, request_id=request.request_id
+        )
+        return Response(PlanOutput(plan).data)

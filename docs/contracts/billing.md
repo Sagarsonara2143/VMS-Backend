@@ -1,61 +1,42 @@
-# Plans and trial subscriptions
+# Paid subscription catalog
 
-Task 13 implements the initial platform catalog and onboarding trial. The pilot uses immutable pricing, monthly or annual cycles, a three-letter uppercase currency field and a trial duration of 0–90 days. Zero disables trials. These limits are implementation choices for review. Currency format is checked without verifying that the currency exists. There are no predefined prices. Recurring charges require the separate [Stripe sandbox](stripe.md) and payer confirmation.
+Use [Stripe sandbox](stripe.md) for recurring payments. Only confirmed payment provisions a workspace. No free trials are available. Plan revisions retain the older record for existing subscribers and already reserved checkouts.
 
-## Enable locally after review
+## Database rollout
 
-The following steps require a separately approved database deployment. Stop application traffic during the schema and privilege transition. The restricted Django runtime must never own the tables or run migrations.
+Review `python manage.py migrate --plan` under an authorized schema owner. Never migrate as the Django runtime login. Stop writes before applying the reviewed plan. For a fresh database follow [tenant setup](../tenant-setup.md) and the [Stripe grants](stripe.md). Keep historical trial tables for policy compatibility.
 
-1. Review `billing_app.0002_catalog_trials` and `0003_trial_isolation` and the output of `python manage.py migrate --plan` with an authorized schema owner. Review dependencies before applying the billing target. The second migration adds a restrictive tenant policy. The runtime needs SELECT on the new trial table before normal directory traffic resumes.
-2. After approval, the schema owner can run `python manage.py migrate billing_app 0003_trial_isolation` on the intended development database. Wait for Django to create the new permission. Reversing the schema migration would remove catalog and subscription data. Review data retention before any rollback.
-3. Apply these restricted grants in the local development database as its authorized owner. Apply the additional [local Stripe grants](stripe.md) when installing the checkout tables.
+1. Check for duplicate groups by trimmed lowercase administrator email and by membership user ID, including inactive rows. Resolve conflicts explicitly before adding uniqueness. Do not merge or delete accounts automatically. Check for existing superuser memberships and legacy trials.
+2. Review `tenant_app.0004_paid_onboarding`, `billing_app.0006_paid_onboarding` and `billing_app.0007_customer_checkout`. They enforce uniqueness, add plan terms and paid-through dates, scope applicant order access and block new trial inserts. Existing plans default to private, with 100 employees, five gates, 10 GB and three grace days. Review before publication. Existing payment evidence retains its deadline until verified renewal.
+3. After separate migration approval, apply the reviewed graph and grant the following as owner, in addition to the base Stripe grants.
 
 ```sql
-GRANT SELECT, INSERT ON billing_app_plan, billing_app_trialsubscription TO vms_runtime;
+GRANT SELECT, INSERT ON billing_app_plan TO vms_runtime;
+GRANT UPDATE (is_visible, is_available, featured) ON billing_app_plan TO vms_runtime;
+GRANT SELECT ON billing_app_trialsubscription TO vms_runtime;
 GRANT UPDATE (tenant_id) ON billing_app_trialsubscription TO vms_runtime;
+GRANT UPDATE (paid_through) ON billing_app_planvalidation TO vms_runtime;
 ```
 
-4. Grant the approved account the individual billing permission. Run only in the intended local development database. This statement checks the existing provider grant and can safely be repeated.
+4. Restart Django with the restricted login. Run `python manage.py check_tenant_setup` and verify both customer and platform permissions. Publish at least one paid plan through Plans and pricing. Stop checkout before any rollback. Preserve pricing and event history. Reversing these migrations removes constraints, scope policies, grace dates and limits without cancelling any Stripe charges.
 
-```sql
-INSERT INTO user_app_user_user_permissions (user_id, permission_id)
-SELECT u.id, p.id
-FROM user_app_user u
-CROSS JOIN auth_permission p
-JOIN django_content_type c ON c.id = p.content_type_id
-WHERE u.email = 'admin@vms.com' AND u.is_active AND u.is_staff
-  AND c.app_label = 'billing_app' AND c.model = 'plan'
-  AND p.codename = 'manage_billing'
-  AND EXISTS (
-    SELECT 1 FROM user_app_user_user_permissions g
-    JOIN auth_permission r ON r.id = g.permission_id
-    JOIN django_content_type t ON t.id = r.content_type_id
-    WHERE g.user_id = u.id AND t.app_label = 'tenant_app'
-      AND t.model = 'companyapplication' AND r.codename = 'manage_companies'
-  )
-ON CONFLICT (user_id, permission_id) DO NOTHING;
-```
+## API under `/api/v1/billing/`
 
-5. Restart Django with the restricted role and sign in again. Check both management flags on GET `/api/v1/auth/me/`. The local catalog is enabled automatically for authorized staff. Production browser routes remain disabled.
-6. Choose **Plans and pricing → Create a plan**. Enter approved terms including at least one module and positive trial days. Under **Company applications → Pending → Review application**, select a plan and confirm **Start free trial**. The trial starts immediately. Refresh if needed. Enter a decision reason and use **Approve and activate** separately. Activation can send an invitation to the nominated administrator. Use only authorized recipients.
+All responses use the [shared envelope](responses.md). Active staff superusers have platform access. Delegated staff need manage_billing and, for company operations, manage_companies. Public checkout uses CSRF and a signed payment token scoped to one pending application. An application UUID alone grants nothing.
 
-## API contract
-
-All routes use the [standard response envelope](responses.md), browser authentication, no-store responses and CSRF for writes. Paths are relative to `/api/v1/billing/`. The catalog requires active staff with an individual `billing_app.manage_billing` permission. Application subscriptions require both that grant and `tenant_app.manage_companies`. Group membership and superuser status alone are insufficient.
-
-| Operation | Result |
+| Method and path | Contract |
 |---|---|
-| GET plans/?page=1 | 200 with newest 20 plans and has_next |
-| POST plans/ | 201 with terms and generated id. Use a new code to change terms. |
-| GET subscriptions/{application_id}/ | 200 with status, plan_code, starts_at and ends_at. Paid provider references stay private. |
-| POST subscriptions/{application_id}/ | Send only plan_id. Returns 201 on creation or 200 for the same trial without extending it. |
+| GET plans/?page=1 | Staff catalog, 20 records per page with results and has_next |
+| POST plans/ | Create immutable terms |
+| POST plans/{id}/ | Replace an available offer with a new code in one transaction |
+| PATCH plans/{id}/ | Change only is_visible, is_available and featured |
+| POST offers/ | Send payment_token and optional page. Lists published available offers or the reserved order’s plan |
+| POST checkout/ | Send payment_token and plan_id. Returns the hosted Stripe URL |
+| POST checkout/{application_id}/ | Staff-assisted Checkout with plan_id |
+| GET subscriptions/{application_id}/ | Staff subscription status, paid_through and access deadline ends_at. Trial POST is retired |
 
-Plan input requires name, lowercase code, decimal price with two fractional digits at most, currency, cycle, trial_days, branch_limit, monthly_visit_limit and modules. Use visitors, appointments or reports. Both limits must be positive integers. The API rejects client-provided dates, actor, approval or payment fields. Expect 400 for malformed input, 401 for missing authentication, 403 for missing grants, 404 for an unavailable application, 409 for conflicting terms or ineligible trials and 503 for storage or isolation failures.
+Use a distinct code for each monthly or annual offer. Provide name, code, price (0.01–999999.99), currency, cycle, branch_limit, monthly_visit_limit, employee_limit, gate_limit, storage_gb and at least one of visitors, appointments or reports in modules. Set grace_days from 0 to 30, default 3. Use is_visible for publication, is_available for new orders and featured for recommendation. Limits are positive integers. The active branch, employee and gate counts are checked under the company write lock. Visit, module and storage usage enforcement requires the corresponding product workflows.
 
-## Invariants and verification
+## Access and testing
 
-- An application lock serializes activation and trial starts. A unique application key prevents repeat trials. Actor and request identifiers are recorded. Billing and company review remain separate decisions.
-- Status is pending, trial, active, scheduled, expired or revoked. Time windows include the start and exclude the end. The first trusted paid record takes precedence even when revoked or expired. Paid writers must lock the same application. This implementation does not accept payment confirmations from a browser.
-- Provisioning links a trial to a single tenant in the activation transaction. The restrictive policy excludes expired trial companies from membership access unless current paid evidence supersedes the trial. Provider review remains available. Directory enforcement persists with the billing UI disabled. There is no background tenant status rewrite.
-- Before enabling real use, test migrations, grants and rollback on isolated PostgreSQL. Test simultaneous trial requests and activation, disabled plans, denied roles, two-company isolation, expiry at the boundary, replacement by paid evidence, revocation and invitation delivery. Verify provider access after sign-in and refresh.
-- The Stripe sandbox adds paid evidence and renewal handling for linked Checkout orders. Live verification, plan archival, usage enforcement, discounts, taxes and refunds remain pending. The catalog stores limits without enforcing them.
+Paid access ends at the paid period end plus grace days. Failed renewals cannot extend that deadline. Explicit cancellation or revocation terminates access when effective. Manual suspensions stay suspended. Confirm restricted-role checkout, prices after replacement, duplicate events, email failure recovery, grace boundaries and cross-company denials on isolated PostgreSQL before launch.

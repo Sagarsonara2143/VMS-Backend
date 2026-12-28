@@ -55,8 +55,8 @@ class VerifyRegistrationView(PublicRegistrationEndpoint):
     def post(self, request: Request) -> Response:
         form = RegistrationVerification(data=request.data)
         form.is_valid(raise_exception=True)
-        registration.verify(request_id=request.request_id, **form.validated_data)
-        return Response({"status": "pending"}, status=201)
+        record = registration.verify(request_id=request.request_id, **form.validated_data)
+        return Response({"status": "pending_payment", "payment_token": registration.payment_token(record)}, status=201)
 
 
 class CompanyTimeZonesView(BrowserEndpoint):

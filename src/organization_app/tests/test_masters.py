@@ -44,6 +44,20 @@ class MasterTests(SimpleTestCase):
             response = self.client.post(self.base + "branches/", self.fields | extra, format="json")
             self.assertEqual(response.status_code, 400)
 
+    def test_paid_capacity_blocks_extra_branches(self) -> None:
+        from ..exception import MasterConflict
+        with (
+            patch(SERVICE + "master_scope", return_value=nullcontext({Permission.ORGANIZATION})),
+            patch(SERVICE + "capacity", return_value=1),
+            patch.object(Branch.objects, "filter") as branches,
+            patch.object(Branch, "save") as save,
+        ):
+            branches.return_value.count.return_value = 1
+            with self.assertRaises(MasterConflict):
+                masters.save_master(self.actor, Branch, self.fields, None)
+            save.assert_not_called()
+            branches.assert_called_once_with(tenant_id=self.actor.tenant_id, is_active=True)
+
     def test_branch_operator_cannot_create_branches(self) -> None:
         with patch(SERVICE + "master_scope", return_value=nullcontext({Permission.BRANCH})):
             response = self.client.post(self.base + "branches/", self.fields, format="json")

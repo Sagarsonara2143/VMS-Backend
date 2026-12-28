@@ -1,15 +1,15 @@
 """Verify settlement from current Stripe state and serialize it with onboarding."""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from django.db import DatabaseError, connections, transaction
 from django.utils import timezone
 
 from integrations.payments.stripe_gateway import retrieve_session
-from src.tenant_app.exception import IsolationUnavailableError
-from src.tenant_app.services.onboarding import lock_payment_application
+from src.tenant_app.exception import ApplicationConflict, IsolationUnavailableError
+from src.tenant_app.services.onboarding import lock_payment_application, provision_paid
 
 from ..constants import STRIPE_DATABASE as DB
 from ..exception import BillingUnavailable, InvalidPaymentEvent
@@ -25,6 +25,7 @@ class State:
     end: datetime
     paid: bool
     closed: bool
+    past_due: bool = False
 
 
 def order_reference(event: dict) -> UUID | None:
@@ -86,7 +87,8 @@ def settlement(order: StripeCheckout, session: dict) -> State | None:
             )
             and start <= timezone.now() < end
         )
-        return State(sub["id"], customer, start, end, paid, sub["status"] in ("canceled", "incomplete_expired"))
+        return State(sub["id"], customer, start, end, paid, sub["status"] in ("canceled", "incomplete_expired"),
+                     sub["status"] in ("past_due", "unpaid"))
     except (KeyError, IndexError, TypeError, AttributeError, ValueError, OverflowError, OSError):
         raise BillingUnavailable from None
 
@@ -115,9 +117,11 @@ def _apply(order: StripeCheckout, state: State | None, tenant_id: UUID | None) -
             PlanValidation.objects.using(DB).update_or_create(
                 application_id=order.application_id,
                 defaults={"plan_reference": reference, "validated_at": state.start,
-                          "valid_until": state.end, "revoked_at": None},
+                          "paid_through": state.end,
+                          "valid_until": state.end + timedelta(days=order.plan.grace_days),
+                          "revoked_at": None},
             )
-        else:
+        elif not state.past_due:
             records.filter(plan_reference=reference, revoked_at=None).update(revoked_at=timezone.now())
     order.revision += 1
     order.save(using=DB, update_fields=["revision", "closed", "tenant", "subscription_id", "customer_id"])
@@ -150,6 +154,8 @@ def reconcile(event: dict) -> None:
             if current.revision != order.revision:
                 raise BillingUnavailable
             _apply(current, snapshot, tenant_id)
+            if snapshot and snapshot.paid and tenant_id is None:
+                provision_paid(current.application_id, order_id)
             receipts.create(event_id=event["id"], kind=event["type"], checkout_id=order_id)
-    except (DatabaseError, IsolationUnavailableError) as exc:
+    except (DatabaseError, ApplicationConflict, IsolationUnavailableError) as exc:
         raise BillingUnavailable from exc

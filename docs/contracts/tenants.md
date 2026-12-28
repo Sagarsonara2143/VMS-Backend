@@ -34,7 +34,7 @@ React keeps a selection in memory for the signed-in page. Switching cancels the 
 
 ## Database activation is pending
 
-1. Review the Tenant and Membership model changes. Company codes are unique after trimming and lowercasing. New companies default to pending. A user has at most one membership per company.
+1. Review the Tenant and Membership model changes. Company codes are unique after trimming and lowercasing. New companies default to pending. A user has at most one membership across all companies.
 2. Review the prepared schema and the frozen forward and reverse policy SQL from [rls.py](../../src/tenant_app/rls.py) in reviewed Django migrations. Model generation alone does not install RLS. Roll back policies only while tenant traffic is disabled.
 3. Use a restricted runtime role with SELECT on the directory tables, no schema modification rights, no superuser or BYPASSRLS privilege. Keep schema ownership and provisioning separate. The directory policies alone do not permit writes. Onboarding requires the additional restricted policies and grants in its contract. The [role policies](roles.md) add a narrowly scoped membership read for assignment operations. Review all other policies before rollout.
 4. Scope reads in an outer transaction using the authenticated actor UUID. Directory discovery sets an empty tenant scope and only permits the actor's own active memberships. Context lookup supplies the requested UUID and verifies membership and active status before yielding. Never reuse discovery mode for tenant business records. Those policies must deny missing tenant scope. Never return lazy querysets across the transaction boundary.

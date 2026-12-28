@@ -11,6 +11,7 @@ class PlanValidation(models.Model):
     )
     plan_reference = models.CharField(max_length=100)
     validated_at = models.DateTimeField()
+    paid_through = models.DateTimeField(null=True)
     valid_until = models.DateTimeField()
     revoked_at = models.DateTimeField(null=True)
 

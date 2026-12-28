@@ -5,14 +5,12 @@ from uuid import UUID
 from rest_framework.exceptions import APIException, PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
-from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.utils.urls import replace_query_param
 
 from ..constants import PAGE_SIZE
 from ..enums import CompanyAction
 from ..exception import ApplicationConflict, ProviderAccessDenied
 from ..serializers.application import (
-    ApplicationInput,
     ApplicationQuery,
     ApplicationReview,
     ApplicationSummary,
@@ -33,12 +31,6 @@ class ApplicationEndpoint(DirectoryView):
 
 
 class ApplicationsView(ApplicationEndpoint):
-    throttle_classes = [ScopedRateThrottle]
-
-    def get_throttles(self):
-        self.throttle_scope = "company_submit" if self.request.method == "POST" else None
-        return super().get_throttles()
-
     def get(self, request: Request) -> Response:
         query = ApplicationQuery(data=request.query_params)
         query.is_valid(raise_exception=True)
@@ -58,14 +50,6 @@ class ApplicationsView(ApplicationEndpoint):
             "previous": replace_query_param(url, "page", page - 1) if page > 1 else None,
             "results": serializer(rows, many=True).data,
         })
-
-    def post(self, request: Request) -> Response:
-        form = ApplicationInput(data=request.data)
-        form.is_valid(raise_exception=True)
-        application = onboarding.submit(
-            actor=request.user, fields=form.validated_data, request_id=request.request_id
-        )
-        return Response(ApplicationSummary(application).data, status=201)
 
 
 class DecisionView(ApplicationEndpoint):

@@ -27,3 +27,5 @@ Create a branch, department and designation before adding employees. Each depart
 - POST `branches/{id}/access/` with member email and boolean grant. Requires both organization.manage and roles.assign. Self-grants are forbidden. Assigning a branch does not create membership or the organization.branch permission. Revoking a branch does not override company-wide grants.
 - Invalid payloads return 400, missing authentication 401, denied operations 403, inaccessible IDs 404, constraints or dependency conflicts 409, and unavailable RLS 503. Master changes and access changes write audit records in the same transaction.
 - The prepared PostgreSQL policies enforce tenant isolation. The application enforces branch scope. Verify real data isolation, inactive references, role removal, stale requests and concurrent updates with two companies and at least two branches before release.
+
+Company-wide active branch, employee and gate limits follow the [paid plan](billing.md). Creation and reactivation check capacity under the tenant write lock. A missing entitlement or exhausted limit returns a conflict.

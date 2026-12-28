@@ -110,7 +110,7 @@ def settings_for(
             ),
             "DEFAULT_THROTTLE_RATES": {
                 "anon": "10/min", "recovery": "5/min", "factor": "10/min",
-                "stripe_checkout": "10/hour", "company_submit": "5/hour", "registration_send": "5/hour",
+                "stripe_checkout": "10/hour", "billing_offers": "30/min", "registration_send": "5/hour",
                 "registration_verify": "10/min",
             },
             "NUM_PROXIES": 0,

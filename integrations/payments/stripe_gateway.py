@@ -21,13 +21,14 @@ def _client():
     )
 
 
-def checkout_session(*, order: str, name: str, currency: str, amount: int, interval: str) -> dict:
+def checkout_session(*, order: str, name: str, currency: str, amount: int, interval: str, email: str = "") -> dict:
     """Retry a single reservation with the same server-owned idempotency key."""
     import stripe
 
     origin = settings.FRONTEND_ORIGIN
     try:
         result = _client().v1.checkout.sessions.create({
+            **({"customer_email": email} if email else {}),
             "mode": "subscription", "client_reference_id": order,
             "subscription_data": {"metadata": {"vms_order": order}},
             "line_items": [{

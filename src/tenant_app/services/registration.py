@@ -1,18 +1,26 @@
 """Verify a public company submission before reserving an applicant identity."""
 
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from math import ceil
 from secrets import token_hex
 from time import time
+from uuid import UUID
 
+from django.conf import settings
+from django.core import signing
 from django.core.cache import cache
 from django.utils.crypto import salted_hmac
 
 from common.mail import send_notification
 from ..constants import REGISTRATION_CODE_LENGTH, REGISTRATION_COOLDOWN, REGISTRATION_TTL
-from ..exception import InvalidRegistrationCode, RegistrationCooldown, RegistrationUnavailable
+from ..exception import (
+    ApplicationConflict, InvalidRegistrationCode, RegistrationCooldown, RegistrationUnavailable,
+    TenantAccessDeniedError,
+)
 from ..models import CompanyApplication
-from .onboarding import submit_verified
+from .onboarding import _set_scope, _transaction, lock_payment_application, submit_verified
 
 
 def _key(fields: dict, code: str) -> str:
@@ -52,26 +60,60 @@ def request_code(fields: dict) -> None:
     cache.set(cooldown, time() + REGISTRATION_COOLDOWN, REGISTRATION_COOLDOWN)
 
 
+def payment_token(record: CompanyApplication) -> str:
+    return signing.dumps(str(record.pk), salt="vms.pending-payment")
+
+
 def verify(*, application: dict, verification_code: str, request_id: str) -> CompanyApplication:
-    """Consume once, even when simultaneous requests present the same proof."""
+    """Keep the original deadline if the registration transaction rolls back."""
     key = _key(application, verification_code.lower())
     current = _key(application, "current")
-    if cache.get(current) != key or not cache.get(key) or not cache.delete(key):
+    claim = key + ":busy"
+    if not cache.add(claim, True, REGISTRATION_TTL):
         raise InvalidRegistrationCode
-    # submit_verified exits its durable transaction before we attempt delivery.
-    record = submit_verified(fields=application, request_id=request_id)
+    try:
+        if cache.get(current) != key or not cache.get(key):
+            raise InvalidRegistrationCode
+        record = submit_verified(fields=application, request_id=request_id)
+        cache.delete(key)
+    finally:
+        cache.delete(claim)
     send_notification(
         recipient=application["admin_email"],
-        subject="VMS company application received",
-        heading="Your application is pending",
-        introduction=(
-            f"Company code: {application['code']}. We received your application. "
-            "Activation requires billing validation and provider approval."
-        ),
+        subject="Choose a plan for your VMS company",
+        heading="Your registration is saved",
+        introduction=f"Company code: {record.code}. Choose a subscription to activate your company.",
+        link=f"{settings.FRONTEND_ORIGIN}/#subscribe?token={payment_token(record)}",
+        action="Continue to plans",
         guidance=(
-            "Already have a VMS account? Sign in with this email and search Company applications "
-            "by company code. New administrators receive a password setup link after activation. "
-            "You do not need to submit again."
+            "This private link expires in 7 days. If checkout is interrupted, use it to resume. "
+            "After payment we will email a one-time password setup link."
         ),
     )
     return record
+
+
+def payment_application_id(token: str) -> UUID:
+    try:
+        return UUID(signing.loads(token, salt="vms.pending-payment", max_age=7 * 86400))
+    except (signing.BadSignature, ValueError, TypeError, AttributeError):
+        raise TenantAccessDeniedError from None
+
+
+@contextmanager
+def pending_application(token: str) -> Iterator[CompanyApplication]:
+    """A signed capability grants checkout only for this verified applicant."""
+    application_id = payment_application_id(token)
+    with _transaction():
+        try:
+            if lock_payment_application(application_id, using="default"):
+                raise ApplicationConflict
+            application = CompanyApplication.objects.select_related("applicant").get(pk=application_id)
+        except CompanyApplication.DoesNotExist:
+            raise TenantAccessDeniedError from None
+        actor = application.applicant
+        if (actor.is_staff or actor.is_superuser or not actor.is_active
+                or actor.email != application.admin_email or actor.has_usable_password()):
+            raise ApplicationConflict
+        _set_scope(actor, provider=False)
+        yield application

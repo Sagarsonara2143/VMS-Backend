@@ -36,6 +36,26 @@ class Command(BaseCommand):
             )
             for (table,) in cursor.fetchall():
                 issues.append(f"Directory policy requires SELECT on {table}. Check billing grants.")
+            cursor.execute(
+                """WITH required(rel, col) AS (VALUES
+                       ('billing_app_plan', 'featured'),
+                       ('billing_app_plan', 'is_visible'),
+                       ('billing_app_plan', 'is_available'),
+                       ('billing_app_planvalidation', 'paid_through')
+                   )
+                   SELECT required.rel || '.' || required.col
+                   FROM required
+                   LEFT JOIN pg_attribute a ON a.attrelid = to_regclass(required.rel)
+                     AND a.attname = required.col AND NOT a.attisdropped
+                   WHERE a.attnum IS NULL OR NOT has_column_privilege(a.attrelid, a.attnum, 'UPDATE')
+                   UNION ALL
+                   SELECT 'applicant_order_create policy' WHERE NOT EXISTS (
+                       SELECT 1 FROM pg_policy WHERE polrelid = to_regclass('billing_app_stripecheckout')
+                         AND polname = 'applicant_order_create'
+                   )"""
+            )
+            for (item,) in cursor.fetchall():
+                issues.append(f"Check paid onboarding migrations and UPDATE grants for {item}.")
         if issues:
             raise CommandError("\n".join(issues))
         self.stdout.write("Directory tables, read access and runtime RLS checks passed.")

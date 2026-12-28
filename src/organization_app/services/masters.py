@@ -5,6 +5,7 @@ from uuid import UUID
 
 from django.db import IntegrityError, connection
 
+from src.billing_app.selectors.plans import capacity
 from src.gate_app.models import Gate
 from src.role_app.enums import Permission
 from src.role_app.exception import RoleAccessDenied, RoleTargetUnavailable
@@ -86,9 +87,15 @@ def save_master(actor: Actor, model: type[Master], data: dict, pk: UUID | None) 
         row = _get(scoped(model, actor, grants), pk) if pk else model(tenant_id=actor.tenant_id)
         if pk and isinstance(row, Department) and data.get("branch_id", row.branch_id) != row.branch_id:
             raise MasterConflict
+        was_active = pk is not None and row.is_active
         for field, value in data.items():
             setattr(row, field, value)
         _validate(row, actor, grants)
+        if row.is_active and not was_active and model in (Branch, Employee, Gate):
+            # authorized(write=True) serializes capacity checks and writes per company.
+            limit = capacity(actor.tenant_id, model._meta.model_name)
+            if limit is None or model.objects.filter(tenant_id=actor.tenant_id, is_active=True).count() >= limit:
+                raise MasterConflict
         try:
             row.save()
         except IntegrityError as exc:

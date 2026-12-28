@@ -6,7 +6,7 @@ On the configured development machine, add one entry to the private backend envi
 STRIPE_SECRET_KEY=
 ```
 
-Saving the file reloads a standard Django development server. Restart it if automatic reloading is disabled. Refresh the browser profile after the server restarts. The catalog and free trials work without this key. The local billing and Stripe switches from earlier instructions have been retired. Removing the key disables Stripe calls. Live keys are rejected.
+Saving the file reloads a standard Django development server. Restart it if automatic reloading is disabled. Refresh the browser profile after the server restarts. The platform catalog works without this key. The local billing and Stripe switches from earlier instructions have been retired. Removing the key disables Stripe calls. Live keys are rejected.
 
 ## What happens automatically
 
@@ -18,7 +18,7 @@ A webhook is optional for development. No CLI, public tunnel or endpoint signing
 
 ## Database setup for a fresh development environment
 
-The existing local installation already has the five billing migrations. No separate PostgreSQL user is needed. For a new installation, install the approved requirements, follow [billing setup](billing.md) and review the migration plan before deployment. Stop traffic during changes. Apply the reviewed schema through billing migration 0004 with the authorized owner. Grant checkout SELECT before applying 0005 because the tenant directory policy reads this table even without a Stripe key.
+Paid onboarding also requires the additional migrations and column grants in [billing setup](billing.md). No separate PostgreSQL user is needed. For a new installation, install the approved requirements, follow [billing setup](billing.md) and review the migration plan before deployment. Stop traffic during changes. Apply the reviewed schema through billing migration 0004 with the authorized owner. Grant checkout SELECT before applying 0005 because the tenant directory policy reads this table even without a Stripe key.
 
 ```sql
 GRANT SELECT, INSERT ON billing_app_stripecheckout TO vms_runtime;
@@ -29,19 +29,21 @@ GRANT INSERT, UPDATE (plan_reference, validated_at, valid_until, revoked_at)
   ON billing_app_planvalidation TO vms_runtime;
 ```
 
-Apply the reviewed billing migration 0005 and check `python manage.py check_tenant_setup` under the runtime account. Keep this login restricted, without ownership or BYPASSRLS. Sharing a database account means the local web process can also write payment evidence. Only trusted server reconciliation should use those grants. Reassess privilege separation before production. Rolling back the tables deletes local payment history without canceling subscriptions.
+Apply the reviewed billing migration 0005, follow the paid onboarding rollout and check `python manage.py check_tenant_setup` under the runtime account. Keep this login restricted, without ownership or BYPASSRLS. Sharing a database account means the local web process can also write payment evidence. Only trusted server reconciliation should use those grants. Reassess privilege separation before production. Rolling back the tables deletes local payment history without canceling subscriptions.
 
 ## Endpoints and trust boundaries
 
-- POST `/api/v1/billing/checkout/{application_id}/` accepts only `plan_id`. Active staff require individual company and billing permissions. The API returns `data.url` for an authorized payer. A database constraint permits one open attempt per application. Retries use the same idempotency key or retrieve the existing session. An unresolved attempt without a session can be replaced after 24 hours. The API uses a rate limit of ten requests per user per hour.
-- In **Applications → Review**, select a positive-price plan and choose **Set up Stripe Checkout**. The administrator can copy the private link for the payer. No automated email goes out. The first charge occurs at Checkout, including during an existing VMS trial. Rates are monthly or annual and use two decimal places. Supported sandbox currencies are INR, USD, EUR, GBP, CAD and AUD. Stripe may impose additional minimums. The service sends the price, cycle and opaque order reference from the backend.
+Use the [customer offers and Checkout flow](billing.md) after email verification. Cancellation preserves the pending application and its private resume link.
+
+- POST `/api/v1/billing/checkout/{application_id}/` accepts only `plan_id`. Delegated staff need company and billing grants. Active staff superusers have both. The API returns `data.url` for an authorized payer. A database constraint permits one open attempt per application. Retries use the same idempotency key or retrieve the existing session. An unresolved attempt without a session can be replaced after 24 hours. The API uses a rate limit of ten requests per user per hour.
+- In **Companies → Review**, select a positive-price plan and choose **Set up Stripe Checkout**. The administrator can copy the private link for the payer. Checkout uses the saved administrator email. The first charge occurs at Checkout. Rates are monthly or annual and use two decimal places. Supported sandbox currencies are INR, USD, EUR, GBP, CAD and AUD. Stripe may impose additional minimums. The service sends the price, cycle and opaque order reference from the backend.
 - GET `/api/v1/billing/portal/` returns the public Stripe portal login URL or null. Stripe verifies the payer by email. Customers can open the portal after returning from Checkout or from their signed-in account. No private customer session is handed to a platform administrator.
 - POST `/api/v1/billing/webhooks/stripe/` requires the original request bytes and Stripe-Signature. Configure snapshot events for `checkout.session.completed`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_succeeded`, `invoice.payment_failed`, `customer.subscription.updated` and `customer.subscription.deleted`. Use a compatible SDK API version with invoice parent subscription details, invoice payments and subscription item period dates. Limit incoming bodies to 512 KiB at the proxy too.
-- The handler checks signature freshness, rejects live events, retrieves the stored Checkout session from Stripe outside database locks and verifies the subscription, customer, item, interval, currency, period, invoice and paid payment intent. A browser redirect has no authority. New orders require an active subscription and full matching payment. The reconciliation service locks the application and records the payment and unique receipt atomically. A concurrent revision returns 503 for retry. Terminal cancellation cannot be undone by an old delivery. A past-due subscription loses paid access until reconciliation confirms payment.
-- Refresh the application after delivery. Approval is separate. A successful webhook never creates a membership or sends an invitation by itself.
+- The handler checks signature freshness, rejects live events, retrieves the stored Checkout session from Stripe outside database locks and verifies the subscription, customer, item, interval, currency, period, invoice and paid payment intent. A browser redirect has no authority. New orders require an active subscription and full matching payment. The reconciliation service locks the application and records the payment and unique receipt atomically. A concurrent revision returns 503 for retry. Terminal cancellation cannot be undone by an old delivery. A past-due renewal keeps the original access deadline including configured grace.
+- Initial verified settlement atomically provisions the company, membership and admin role with the event receipt. The password setup link is sent after commit. No approval step is required.
 
 ## Verification and limitations
 
-Use the [Stripe sandbox test guide](https://docs.stripe.com/testing) for success, failure, authentication and renewal cases. Verify portal cancellation, repeated and reordered delivery, concurrent approval, expiration and isolation between two synthetic companies. Confirm receipt uniqueness, unchanged permissions and absence of credentials in logs. Inspect failed deliveries in Stripe and resend them after fixing configuration. Duplicate accepted event IDs do not repeat writes.
+Use the [Stripe sandbox test guide](https://docs.stripe.com/testing) for success, failure, authentication and renewal cases. Verify portal cancellation, repeated and reordered delivery, concurrent provisioning, expiration and isolation between two synthetic companies. Confirm receipt uniqueness, unchanged permissions and absence of credentials in logs. Inspect failed deliveries in Stripe and resend them after fixing configuration. Duplicate accepted event IDs do not repeat writes.
 
 The SDK has been exercised with synthetic responses. Real sandbox delivery and payment lifecycle changes require account verification. Partial payments, taxes, discounts, refunds, dispute reversal, automated reconciliation of missed webhooks and production deployment remain outside this sandbox. Disable new checkout issuance and reconcile any outstanding sessions before disabling the sandbox.

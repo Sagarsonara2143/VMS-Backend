@@ -101,6 +101,38 @@ class PaymentTests(SimpleTestCase):
             self.assertEqual(response.status_code, 400)
             sync.assert_not_called()
 
+    def test_verified_payment_provisions_only_an_unlinked_application(self) -> None:
+        event = {"id": "evt_demo", "type": "checkout.session.completed",
+                 "data": {"object": {"client_reference_id": str(self.order.pk)}}}
+        for tenant, status, expected in ((None, "active", 1), (uuid4(), "active", 0), (None, "past_due", 0)):
+            with (
+                patch.object(webhooks.transaction, "atomic", return_value=nullcontext()),
+                patch.object(webhooks, "_scope"),
+                patch.object(webhooks, "StripeReceipt") as receipts,
+                patch.object(webhooks, "StripeCheckout") as checkouts,
+                patch.object(webhooks, "retrieve_session", return_value=self.session),
+                patch.object(webhooks, "lock_payment_application", return_value=tenant),
+                patch.object(webhooks, "_apply"),
+                patch.object(webhooks, "provision_paid") as provision,
+                patch.dict(self.session["subscription"], status=status),
+            ):
+                orders = checkouts.objects.using.return_value
+                orders.select_related.return_value.filter.return_value.first.return_value = self.order
+                orders.select_for_update.return_value.get.return_value = self.order
+                receipts.objects.using.return_value.filter.return_value.exists.return_value = False
+                webhooks.reconcile(event)
+                self.assertEqual(provision.call_count, expected)
+                receipts.objects.using.return_value.create.assert_called_once()
+
+    def test_failed_renewal_never_extends_or_revokes_grace(self) -> None:
+        self.session["subscription"]["status"] = "past_due"
+        state = webhooks.settlement(self.order, self.session)
+        with patch.object(webhooks, "PlanValidation") as evidence, patch.object(self.order, "save"):
+            webhooks._apply(self.order, state, uuid4())
+            records = evidence.objects.using.return_value
+            records.update_or_create.assert_not_called()
+            records.filter.return_value.filter.assert_not_called()
+
     def test_duplicate_invoice_does_not_call_stripe(self) -> None:
         event = {"id": "evt_demo", "type": "invoice.paid", "data": {"object": {
             "parent": {"subscription_details": {"metadata": {"vms_order": str(self.order.pk)}}}
@@ -164,7 +196,8 @@ class PaymentTests(SimpleTestCase):
             webhooks._apply(self.order, state, tenant)
             args = evidence.objects.using.return_value.update_or_create.call_args.kwargs
             self.assertEqual(args["application_id"], self.order.application_id)
-            self.assertEqual(args["defaults"]["valid_until"], state.end)
+            self.assertEqual(args["defaults"]["paid_through"], state.end)
+            self.assertEqual((args["defaults"]["valid_until"] - state.end).days, 3)
             self.assertEqual(self.order.tenant_id, tenant)
             self.assertIsNone(args["defaults"]["revoked_at"])
 

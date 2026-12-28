@@ -35,7 +35,7 @@ class Tenant(models.Model):
 
 
 class Membership(models.Model):
-    """A global user can participate in several tenants without inheriting roles."""
+    """Each customer identity belongs to one company."""
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     tenant = models.ForeignKey(Tenant, on_delete=models.PROTECT, related_name="memberships")
@@ -47,4 +47,5 @@ class Membership(models.Model):
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["user", "tenant"], name="membership_user_tenant_unique"),
+            models.UniqueConstraint(fields=["user"], name="membership_one_company"),
         ]

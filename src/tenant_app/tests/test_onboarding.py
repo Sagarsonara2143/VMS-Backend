@@ -39,39 +39,35 @@ class OnboardingTests(SimpleTestCase):
         }
         self.app = CompanyApplication(applicant=self.actor, **self.fields)
 
-    def test_registration_binds_actor_and_normalizes_code(self) -> None:
-        with patch(SERVICE + "submit", return_value=self.app) as submit:
-            response = self.client.post(BASE, self.fields, format="json")
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["data"]["status"], "pending")
-        self.assertEqual(submit.call_args.kwargs["fields"]["code"], "example")
-        self.assertEqual(submit.call_args.kwargs["actor"], self.actor)
-        self.assertNotIn("admin_email", response.json()["data"])
-
-    def test_anonymous_denied(self) -> None:
+    def test_authenticated_registration_cannot_skip_verification(self) -> None:
+        self.assertEqual(self.client.post(BASE, self.fields, format="json").status_code, 405)
         self.assertEqual(APIClient().get(BASE).status_code, 401)
 
-    def test_no_self_approval_or_fake_billing(self) -> None:
-        for extra in ({"status": "active"}, {"plan_valid": True}, {"timezone": "Unknown/Test"}):
-            response = self.client.post(BASE, self.fields | extra, format="json")
-            self.assertEqual(response.status_code, 400)
-
-    def test_applicant_cannot_nominate_other_user(self) -> None:
-        with patch(SERVICE + "_onboarding", return_value=nullcontext(False)):
-            with self.assertRaises(ProviderAccessDenied):
-                onboarding.submit(
-                    actor=self.actor, request_id="test",
-                    fields=self.fields | {"admin_email": "someone@example.org"},
-                )
-
-    def test_provider_required_even_for_superuser(self) -> None:
+    def test_platform_access_requires_active_staff(self) -> None:
         self.actor.is_superuser = True
         self.assertFalse(can_manage_companies(self.actor))
-        with patch(SERVICE + "decide", side_effect=ProviderAccessDenied):
-            response = self.client.post(
-                BASE + f"{self.app.pk}/activate/", {"reason": "Reviewed"}, format="json"
-            )
-            self.assertEqual(response.status_code, 403)
+        self.actor.is_staff = True
+        self.assertTrue(can_manage_companies(self.actor))
+        self.actor.is_active = False
+        self.assertFalse(can_manage_companies(self.actor))
+
+    def test_pending_reservation_is_reused_only_for_same_company(self) -> None:
+        self.actor.set_unusable_password()
+        with (
+            patch(SERVICE + "_transaction", return_value=nullcontext()),
+            patch(SERVICE + "reserve_applicant", return_value=self.actor),
+            patch(SERVICE + "_set_scope"),
+            patch(SERVICE + "Membership.objects.filter") as membership,
+            patch(SERVICE + "CompanyApplication.objects.filter") as rows,
+        ):
+            membership.return_value.exists.return_value = False
+            rows.return_value.first.return_value = self.app
+            self.assertIs(onboarding.submit_verified(fields=self.fields, request_id="test"), self.app)
+            with self.assertRaises(ApplicationConflict):
+                onboarding.submit_verified(fields=self.fields | {"code": "other"}, request_id="test")
+            self.actor.is_superuser = True
+            with self.assertRaises(ApplicationConflict):
+                onboarding.submit_verified(fields=self.fields, request_id="test")
 
     def test_only_provider_gets_contact_and_plan(self) -> None:
         self.app.plan_valid = False
@@ -121,8 +117,9 @@ class OnboardingTests(SimpleTestCase):
             apps.return_value.filter.return_value.first.return_value = self.app
             tenants.return_value.get.return_value = self.app.tenant
             args = dict(actor=self.actor, application_id=self.app.pk, request_id="test", reason="test")
-            result = onboarding.decide(action=CompanyAction.ACTIVATE, **args)
-            self.assertEqual(result.tenant.status, TenantStatus.SUSPENDED)
+            with self.assertRaises(ApplicationConflict):
+                onboarding.decide(action=CompanyAction.ACTIVATE, **args)
+            self.assertEqual(self.app.tenant.status, TenantStatus.SUSPENDED)
             activate.assert_not_called()
             with self.assertRaises(ApplicationConflict):
                 onboarding.decide(action=CompanyAction.REACTIVATE, **args)
@@ -146,21 +143,20 @@ class OnboardingTests(SimpleTestCase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_provider_cannot_supply_plan_in_decision(self) -> None:
+    def test_manual_activation_is_unavailable(self) -> None:
         response = self.client.post(
             BASE + f"{self.app.pk}/activate/",
             {"reason": "Reviewed", "plan_valid": True}, format="json",
         )
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 404)
 
     def test_valid_plan_provisions_once_on_retry(self) -> None:
         tenant = Tenant(status=TenantStatus.ACTIVE)
         with (
-            patch(SERVICE + "_onboarding", return_value=nullcontext(True)),
+            patch(SERVICE + "_set_scope"),
             patch(SERVICE + "_scope"),
-            patch.object(CompanyApplication.objects, "select_for_update") as apps,
+            patch.object(CompanyApplication.objects, "select_related") as apps,
             patch.object(CompanyApplication, "save"),
-            patch.object(Tenant.objects, "select_for_update") as tenants,
             patch.object(Tenant.objects, "create", return_value=tenant) as create,
             patch(SERVICE + "has_valid_plan", return_value=True),
             patch(SERVICE + "invite_or_get", return_value=self.actor) as invite,
@@ -168,13 +164,10 @@ class OnboardingTests(SimpleTestCase):
             patch(SERVICE + "provision_client_admin") as grant,
             patch(SERVICE + "CompanyEvent.objects.create") as audit,
         ):
-            apps.return_value.filter.return_value.first.return_value = self.app
-            tenants.return_value.get.return_value = tenant
+            apps.return_value.get.return_value = self.app
+            order = uuid4()
             for _ in range(2):
-                onboarding.decide(
-                    actor=self.actor, application_id=self.app.pk, action=CompanyAction.ACTIVATE,
-                    reason="Verified", request_id="test",
-                )
+                onboarding.provision_paid(self.app.pk, order)
             for operation in (create, invite, member, grant, audit):
                 operation.assert_called_once()
             self.assertEqual(grant.call_args.kwargs["user_id"], self.actor.pk)
@@ -236,26 +229,33 @@ class OnboardingTests(SimpleTestCase):
                 "application": fields, "verification_code": code,
             }, format="json")
 
-        self.actor.is_staff = True
+        self.actor.set_unusable_password()
+        self.app.code = "example"
         with (
+            patch(SERVICE + "Membership.objects.filter") as membership,
+            patch(SERVICE + "CompanyApplication.objects.filter") as existing,
             patch(SERVICE + "_transaction", return_value=nullcontext()),
             patch(SERVICE + "reserve_applicant", return_value=self.actor) as reserve,
             patch(SERVICE + "_set_scope") as scope,
             patch(SERVICE + "CompanyApplication.objects.create", return_value=self.app) as create,
             patch(SERVICE + "CompanyEvent.objects.create") as audit,
         ):
+            membership.return_value.exists.return_value = False
+            existing.return_value.first.return_value = None
             for extra in ({"code": "changed"}, {"admin_email": "other@example.org"}, {"role": "admin"}):
                 self.assertEqual(verify(self.fields | extra).status_code, 400)
             reserve.assert_not_called()
             result = verify(self.fields)
             self.assertEqual(result.status_code, 201)
-            self.assertEqual(result.json()["data"], {"status": "pending"})
+            self.assertEqual(result.json()["data"]["status"], "pending_payment")
+            from ..services.registration import payment_application_id
+            self.assertEqual(payment_application_id(result.json()["data"]["payment_token"]), self.app.pk)
             self.assertEqual(verify(self.fields).status_code, 400)
             self.assertEqual(len(mail.outbox), 2)
             receipt = mail.outbox[1]
             self.assertEqual(receipt.to, [self.actor.email])
             self.assertTrue(receipt.body_contains("Company code: example"))
-            self.assertTrue(receipt.body_contains("billing validation"))
+            self.assertTrue(receipt.body_contains("#subscribe?token="))
             self.assertNotIn(code, receipt.body)
             self.assertNotIn(code, receipt.alternatives[0].content)
             reserve.assert_called_once_with(self.actor.email)
@@ -321,10 +321,9 @@ class OnboardingTests(SimpleTestCase):
             form = ApplicationInput(data=self.fields | {"timezone": invalid})
             self.assertFalse(form.is_valid())
             self.assertIn("timezone", form.errors)
-        for path, actor in ((BASE, self.client), ("/api/v1/tenants/registration/", client)):
-            result = actor.post(path, self.fields | {"timezone": "ABC"}, format="json")
-            self.assertEqual(result.status_code, 400)
-            self.assertIn("timezone", result.json()["data"]["errors"])
+        result = client.post("/api/v1/tenants/registration/", self.fields | {"timezone": "ABC"}, format="json")
+        self.assertEqual(result.status_code, 400)
+        self.assertIn("timezone", result.json()["data"]["errors"])
 
     @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
     def test_resend_reports_remaining_wait_and_replaces_only_after_delivery(self) -> None:
@@ -384,3 +383,17 @@ class OnboardingTests(SimpleTestCase):
             }, format="json")
         self.assertEqual(response.status_code, 201)
         self.assertNotIn("private", str(logs.output))
+
+    def test_transaction_failure_preserves_unused_code(self) -> None:
+        from django.core.cache import cache
+        from ..services import registration
+        from ..exception import IsolationUnavailableError
+        cache.clear()
+        self.addCleanup(cache.clear)
+        with patch.object(registration, "send_notification") as send:
+            registration.request_code(self.fields)
+            args = dict(application=self.fields, verification_code=send.call_args.kwargs["code"], request_id="test")
+            with patch.object(registration, "submit_verified", side_effect=[IsolationUnavailableError, self.app]):
+                with self.assertRaises(IsolationUnavailableError):
+                    registration.verify(**args)
+                self.assertIs(registration.verify(**args), self.app)
