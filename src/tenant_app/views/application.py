@@ -42,14 +42,17 @@ class ApplicationsView(ApplicationEndpoint):
     def get(self, request: Request) -> Response:
         query = ApplicationQuery(data=request.query_params)
         query.is_valid(raise_exception=True)
-        provider, count, rows = onboarding.list_applications(
+        provider, count, rows, totals = onboarding.list_applications(
             actor=request.user, request_id=request.request_id, **query.validated_data
         )
         page = query.validated_data["page"]
         url = replace_query_param(request.path, "search", query.validated_data.get("search", ""))
+        if "status" in query.validated_data:
+            url = replace_query_param(url, "status", query.validated_data["status"])
         serializer = ApplicationReview if provider else ApplicationSummary
         return Response({
             "can_manage": provider,
+            **({"totals": totals} if provider else {}),
             "count": count,
             "next": replace_query_param(url, "page", page + 1) if page * PAGE_SIZE < count else None,
             "previous": replace_query_param(url, "page", page - 1) if page > 1 else None,

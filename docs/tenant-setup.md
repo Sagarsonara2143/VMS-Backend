@@ -1,5 +1,7 @@
 # Diagnosing a company directory 503
 
+For the optional billing schema, review [billing deployment and runtime privileges](contracts/billing.md) before migration. The trial directory policy requires additional SELECT access even with billing screens disabled.
+
 A successful login and a successful readiness probe do not verify tenant tables or row-level security. The directory checks both tables under the actual database login. Missing schema, missing access or an RLS bypass fails closed with HTTP 503. A healthy account without memberships receives HTTP 200 and an empty results list.
 
 ## Review before changing anything

@@ -15,6 +15,8 @@ from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from common.responses import failure
+from src.billing_app.permissions import can_manage_billing
+from src.tenant_app.permissions import can_manage_companies
 
 from ..constants import REFRESH_COOKIE, REFRESH_PATH
 from ..exception import FactorUnavailable, SessionDenied
@@ -118,4 +120,8 @@ class LogoutView(BrowserEndpoint):
 @method_decorator(never_cache, name="dispatch")
 class ProfileView(APIView):
     def get(self, request: Request) -> Response:
-        return Response({"email": request.user.email})
+        return Response({
+            "email": request.user.email,
+            "can_manage_companies": can_manage_companies(request.user),
+            "can_manage_billing": can_manage_billing(request.user),
+        })

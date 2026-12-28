@@ -35,11 +35,19 @@ A public 201 triggers a best-effort [email receipt](../local-mail.md) after comm
 
 Sign in with the existing verified account, open **Company applications** and search by company code or name. A new applicant cannot sign in until invited. An authorized provider can search the same screen and open **Review application** to check plan validation. Pending submissions do not appear in the active company picker.
 
+## Platform dashboard
+
+When GET `/api/v1/auth/me/` returns `can_manage_companies: true`, the client opens Company applications on sign-in and session restoration. My companies switches to the normal membership directory without granting any membership. Refresh after a permission change. Provider authorization runs again for every list and decision.
+
+GET `/api/v1/tenants/applications/` accepts optional `status` values pending, active, suspended and closed. Unknown statuses return 400. Provider responses include `data.totals` keyed by those four states. Counts include all matching search results before status selection and pagination. The regular `count` reflects the selected status. Unlinked applications count as pending. Applicant queries remain scoped to their own applications and omit totals, plan evidence and review details.
+
+Review application shows the nominated administrator and billing state. A valid plan enables approval or reactivation. Record a reason for each decision. Lifecycle events are still append-only. This screen does not provide event history, modify billing evidence or grant provider permissions.
+
 ## Review and billing
 
 Provider review requires an active staff user with an explicit individual Django permission `tenant_app.manage_companies` on CompanyApplication. A staff flag, Django superuser status, a group or a tenant role alone does not grant it. No permission is seeded automatically. Provider review is logged with an actor and request ID.
 
-Applications remain pending until billing records a valid plan and a provider approves activation. Billing owns PlanValidation, a platform record keyed by application with a plan reference, validated_at, valid_until and optional revoked_at. An absent, future, expired or revoked validation blocks activation and reactivation. The presenter cannot submit a plan or override that result. The application runtime needs read-only access to billing evidence. The billing integration that produces evidence is pending. Billing writers must lock the corresponding application before changing evidence, in the same transaction, to serialize with activation. Ongoing enforcement of plan expiry is separate billing work.
+Applications remain pending until billing records a valid plan and a provider approves activation. Billing owns PlanValidation, a platform record keyed by application with a plan reference, validated_at, valid_until and optional revoked_at. A current [billing trial](billing.md) can qualify when there is no paid record and billing is enabled. Any paid record supersedes the trial. Future, expired or revoked paid evidence blocks activation and reactivation. The presenter cannot submit a plan or override that result. The application runtime needs read-only access to billing evidence. Trusted paid evidence ingestion is pending. Billing writers must lock the corresponding application before changing evidence, in the same transaction, to serialize with activation. Trial-linked directory access expires under the billing policy. Paid-only expiry enforcement remains pending.
 
 A provider can suspend an active tenant without a valid plan. A suspended company disappears from normal membership selection and protected operations. Only reactivation can restore it. Closing accounts and destructive operations are outside this task.
 
@@ -68,6 +76,6 @@ After commit, Django sends an invitation through the [configured mail service](.
 ## Activation checklist
 
 - Review the company application, lifecycle event, account invitation and billing validation models. Apply only approved Django migrations, including the frozen directory, role and [onboarding policies](../../src/tenant_app/rls.py) in dependency order. No schema or policies were applied by Task 7.
-- Restrict the runtime role to the necessary operations. For onboarding, grant application SELECT and INSERT plus UPDATE on tenant_id, company INSERT and status updates, membership INSERT, event INSERT only, and no billing writes. Use a non-owner without BYPASSRLS. Keep provider grants separate from tenant assignments.
+- Restrict the runtime role to the necessary operations. For onboarding, grant application SELECT and INSERT plus UPDATE on tenant_id, company INSERT and status updates, membership INSERT, event INSERT only, and no paid evidence writes. See [billing grants](billing.md) for the catalog and trial tables. Use a non-owner without BYPASSRLS. Keep provider grants separate from tenant assignments.
 - Verify with two synthetic companies and an isolated PostgreSQL database. Check provider and applicant visibility, billing expiry and revocation, concurrent activation, rollback on failed role grants, one-use links, mail retries, suspended access and reactivation. Confirm the UI fetches a fresh directory when leaving the applications screen.
 - Production routes remain disabled. External billing, real email delivery, usage reporting, live branch setup and PostgreSQL verification remain pending.

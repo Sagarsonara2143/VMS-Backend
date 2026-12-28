@@ -78,7 +78,9 @@ class ContractTests(SimpleTestCase):
                     REFRESH_PATH + "me/", HTTP_AUTHORIZATION="Bearer " + rotated["access"]
                 )
             self.assertEqual(profile.status_code, 200)
-            self.assertEqual(profile.json()["data"], {"email": self.user.email})
+            self.assertEqual(profile.json()["data"], {
+                "email": self.user.email, "can_manage_companies": False, "can_manage_billing": False,
+            })
             self.client.cookies.clear()
             self.assertEqual(self.post("refresh", {"refresh": data["refresh"]}).status_code, 401)
             self.assertIsNotNone(row.revoked_at)

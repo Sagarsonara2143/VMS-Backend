@@ -5,9 +5,11 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID, uuid4
 
+from django.conf import settings
 from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from src.billing_app.selectors.plans import has_valid_plan
+from src.billing_app.services.trials import link_trial
 from src.user_app.services.invitations import invite_or_get, reserve_applicant
 from src.role_app.services.provisioning import provision_client_admin
 from src.user_app.models import User
@@ -53,6 +55,15 @@ def _set_scope(actor: User, *, provider: bool) -> None:
         )
         if not all(cursor.fetchone()[:2]):
             raise IsolationUnavailableError
+        if provider and settings.BILLING_ENABLED:
+            cursor.execute(
+                """SELECT row_security_active(to_regclass('billing_app_trialsubscription')),
+                          EXISTS (SELECT 1 FROM pg_policy
+                                  WHERE polrelid = to_regclass('tenant_app_tenant')
+                                    AND polname = 'trial_directory' AND NOT polpermissive)"""
+            )
+            if not all(cursor.fetchone()):
+                raise IsolationUnavailableError
 
 
 @contextmanager
@@ -67,16 +78,16 @@ def _onboarding(actor: User, *, manage: bool = False) -> Iterator[bool]:
 
 
 def list_applications(
-    *, actor: User, request_id: str, page: int = 1, search: str = ""
-) -> tuple[bool, int, list[CompanyApplication]]:
+    *, actor: User, request_id: str, page: int = 1, search: str = "", status: str = ""
+) -> tuple[bool, int, list[CompanyApplication], dict[str, int] | None]:
     with _onboarding(actor) as provider:
-        count, rows = applications(
-            actor_id=actor.pk, provider=provider, search=search,
+        count, rows, totals = applications(
+            actor_id=actor.pk, provider=provider, search=search, status=status,
             offset=(page - 1) * PAGE_SIZE, limit=PAGE_SIZE,
         )
         if provider:
             logger.info("Provider application review actor=%s request_id=%s", actor.pk, request_id)
-        return provider, count, rows
+        return provider, count, rows, totals
 
 
 def submit(*, actor: User, fields: dict, request_id: str) -> CompanyApplication:
@@ -119,6 +130,7 @@ def _activate(application: CompanyApplication, actor: User, request_id: str) -> 
     )
     application.tenant = tenant
     application.save(update_fields=["tenant"])
+    link_trial(application_id=application.pk, tenant_id=tenant_id)
     Membership.objects.create(tenant=tenant, user=administrator)
     provision_client_admin(
         tenant_id=tenant.pk, user_id=administrator.pk, actor_id=actor.pk, request_id=request_id
@@ -163,3 +175,15 @@ def decide(
             action=action, reason=reason,
         )
         return application
+
+@contextmanager
+def billing_application(*, actor: User, application_id: UUID, lock: bool) -> Iterator[CompanyApplication]:
+    """Authorize a provider and serialize billing changes with activation."""
+    with _onboarding(actor, manage=True):
+        rows = CompanyApplication.objects.only("id", "tenant_id")
+        if lock:
+            rows = rows.select_for_update()
+        application = rows.filter(pk=application_id).first()
+        if not application:
+            raise TenantAccessDeniedError
+        yield application

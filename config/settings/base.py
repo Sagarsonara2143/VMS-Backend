@@ -33,10 +33,14 @@ def settings_for(
     origin = environment.get("VMS_FRONTEND_ORIGIN", "http://localhost:5173")
     if not production and origin not in {"http://localhost:5173", "http://127.0.0.1:5173"}:
         raise ImproperlyConfigured("Use a trusted local VMS_FRONTEND_ORIGIN")
+    billing = environment.get("VMS_BILLING_ENABLED", "false").lower()
+    if billing not in {"true", "false"}:
+        raise ImproperlyConfigured("Invalid VMS_BILLING_ENABLED")
     staff_mfa = environment.get("VMS_REQUIRE_STAFF_MFA", "false").lower()
     if staff_mfa not in {"true", "false"}:
         raise ImproperlyConfigured("Invalid VMS_REQUIRE_STAFF_MFA")
     return {
+        "BILLING_ENABLED": billing == "true",
         "VMS_MFA_KEY": environment.get("VMS_MFA_KEY", ""),
         "REQUIRE_STAFF_MFA": staff_mfa == "true",
         "FRONTEND_ORIGIN": origin,

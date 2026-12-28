@@ -60,6 +60,7 @@ class ApplicationReview(ApplicationSummary):
 
 
 class ApplicationQuery(TenantPageSerializer):
+    status = serializers.ChoiceField(choices=TenantStatus.choices, required=False)
     search = serializers.CharField(max_length=100, required=False, allow_blank=True)
 
 

@@ -9,7 +9,7 @@ The local and test profiles expose the following same-origin endpoints under `/a
 | GET csrf/ | None | 200 with csrf and a CSRF cookie |
 | POST login/ | JSON email and password | 200 with access, refresh and an HttpOnly refresh cookie, or 202 for [MFA](recovery.md) |
 | POST refresh/ | Refresh cookie or JSON refresh | 200 with a new pair and rotated cookie |
-| GET me/ | Authorization header with Bearer access JWT | 200 with email only |
+| GET me/ | Authorization header with Bearer access JWT | 200 with email and boolean flags can_manage_companies and can_manage_billing. This controls the landing screen. Each provider request rechecks access. |
 | POST logout/ | Refresh cookie or JSON refresh | 200 with empty data and cookie deletion |
 
 Before each POST fetch csrf/ and send its csrf value in X-CSRFToken. Completed login rotates CSRF state. See [password recovery and MFA](recovery.md). Preserve the original browser host in the proxy. Use only local synthetic credentials for HTTP development. The refresh cookie uses SameSite Strict and the auth path. Access tokens stay in memory. Vite routes the API on the same origin.

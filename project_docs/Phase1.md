@@ -1,5 +1,9 @@
 # VMS V9 — Phase 1 backend overview
 
+**Task 13 — [Plans and trial subscriptions](../docs/contracts/billing.md).** Prepared for local review. Billing stays off until schema, runtime grants and a separate billing permission are configured. Open Plans and pricing to create immutable terms. Under Company applications, review a pending application and confirm one free trial. The clock starts at confirmation. Approval remains separate. Paid activation requires trusted payment evidence. Verify expiry, isolation, retries and permission denial before rollout. Gateway integration, usage enforcement, renewals and invoice workflows remain pending.
+
+**Task 12 — [Platform dashboard](../docs/contracts/onboarding.md).** Deploy both API changes before the frontend. Authorized providers land on Company applications after sign-in or session restoration. Search by name or code and select a status card to filter. Review application shows the nominated administrator and plan validation. My companies opens the separate membership directory. Verify provider and applicant visibility, permission revocation, pagination and billing-gated decisions. Paid evidence ingestion, invitation administration, audit history display and end-to-end browser testing remain pending.
+
 **Email delivery — [Gmail SMTP setup](../docs/local-mail.md).** Verification, application receipts, invitations and recovery share HTML and plain-text templates. After public verification, search **Company applications** by code with the applicant account or an authorized provider account. New administrators receive a setup link only after activation. Set `VMS_EMAIL_MODE=smtp` for Gmail and run `python manage.py check_local_mail --gmail` to verify authentication without sending mail. Use `VMS_EMAIL_MODE=console` for a private, interactive development preview without delivery. Local catcher mode remains the default.
 
 **Task 11 — [Verification email and resend](../docs/local-mail.md).** Check the local catcher with `python manage.py check_local_mail`. Django supplies expiry and resend timing to React. Test replacement, delivery failure, retry limits and expiry using synthetic accounts. The local mail catcher is an optional separate setup.
@@ -10,7 +14,7 @@
 
 **Task 8 — [Organization settings](../docs/contracts/masters.md).** Branches, departments, designations, employee hosts, gates and branch grants are connected to React. [Database setup and 503 diagnostics](../docs/tenant-setup.md) cover the prepared migrations and the restricted runtime role. No migrations were applied. Live isolation checks, imports and gate QR workflows remain pending.
 
-**Task 7 — [Company onboarding](../docs/contracts/onboarding.md).** Signed-in registration and authorized provider review are connected to React. Applications remain pending until billing validates a plan and a provider approves activation. New administrators receive single-use invitations. Billing evidence ingestion, schema activation, SMTP and live verification remain pending.
+**Task 7 — [Company onboarding](../docs/contracts/onboarding.md).** Signed-in registration and authorized provider review are connected to React. Applications remain pending until billing validates a plan and a provider approves activation. New administrators receive single-use invitations. Paid evidence ingestion, schema activation, SMTP and live verification remain pending.
 
 **Task 6 — [Tenant roles and permissions](../docs/contracts/roles.md).** Development APIs and React support permission discovery, role lists, custom role creation and grant or revoke operations. Database activation and live verification remain pending.
 

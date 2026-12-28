@@ -76,10 +76,27 @@ class OnboardingTests(SimpleTestCase):
     def test_only_provider_gets_contact_and_plan(self) -> None:
         self.app.plan_valid = False
         for provider in (False, True):
-            with patch(SERVICE + "list_applications", return_value=(provider, 1, [self.app])):
-                row = self.client.get(BASE).json()["data"]["results"][0]
+            with patch(SERVICE + "list_applications", return_value=(provider, 1, [self.app], {"pending": 1})):
+                data = self.client.get(BASE).json()["data"]
+                self.assertEqual("totals" in data, provider)
+                row = data["results"][0]
                 self.assertEqual("admin_email" in row, provider)
                 self.assertEqual("plan_valid" in row, provider)
+
+    def test_status_filter_is_validated_and_preserved_in_links(self) -> None:
+        with patch(SERVICE + "list_applications", return_value=(False, 100, [], None)) as listing:
+            self.assertEqual(self.client.get(BASE, {"status": "other"}).status_code, 400)
+            listing.assert_not_called()
+            data = self.client.get(BASE, {"status": "pending", "search": "abc"}).json()["data"]
+            self.assertIn("status=pending", data["next"])
+            self.assertIn("search=abc", data["next"])
+            self.assertEqual(listing.call_args.kwargs["status"], "pending")
+
+    def test_profile_exposes_only_server_checked_provider_capability(self) -> None:
+        with patch("src.user_app.views.session.can_manage_companies", return_value=True) as grant:
+            response = self.client.get("/api/v1/auth/me/")
+            self.assertIs(response.json()["data"]["can_manage_companies"], True)
+            grant.assert_called_once_with(self.actor)
 
     def test_invalid_plan_stops_all_provisioning(self) -> None:
         with (
