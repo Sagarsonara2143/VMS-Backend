@@ -14,17 +14,20 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from common.responses import failure
+
 from ..constants import REFRESH_COOKIE, REFRESH_PATH
 from ..exception import FactorUnavailable, SessionDenied
 from ..services.factor import Challenge
 from ..serializers import LoginSerializer
+from ..serializers.login import RefreshInput
 from ..services import session
 
 logger = logging.getLogger(__name__)
 
 
 def _issued(pair: session.Credentials) -> Response:
-    response = Response({"access": pair.access})
+    response = Response({"access": pair.access, "refresh": pair.refresh})
     response.set_cookie(
         REFRESH_COOKIE, pair.refresh, max_age=pair.max_age, path=REFRESH_PATH,
         httponly=True, secure=settings.SESSION_COOKIE_SECURE, samesite="Strict",
@@ -50,10 +53,10 @@ class BrowserEndpoint(APIView):
     def handle_exception(self, exc: Exception) -> Response:
         if isinstance(exc, FactorUnavailable):
             logger.error("MFA unavailable request_id=%s", self.request.request_id)
-            return Response({
-                "code": "factor_unavailable", "message": "Authenticator unavailable.",
-                "errors": {}, "request_id": self.request.request_id,
-            }, status=503)
+            return Response(failure(
+                503, self.request.request_id, code="factor_unavailable",
+                message="Authenticator unavailable.",
+            ), status=503)
         if isinstance(exc, SessionDenied):
             logger.info("Session denied request_id=%s", self.request.request_id)
             exc = AuthenticationFailed()
@@ -87,15 +90,26 @@ def issue_response(request: Request, pair: session.Credentials) -> Response:
     return _issued(pair)
 
 
+def _refresh_input(request: Request) -> str:
+    """Use the browser cookie or an explicit token, never ambiguous credentials."""
+    form = RefreshInput(data=request.data)
+    form.is_valid(raise_exception=True)
+    cookie = request.COOKIES.get(REFRESH_COOKIE, "")
+    supplied = form.validated_data.get("refresh", "")
+    if cookie and supplied and cookie != supplied:
+        raise SessionDenied
+    return cookie or supplied
+
+
 class RefreshView(BrowserEndpoint):
     def post(self, request: Request) -> Response:
-        return _issued(session.rotate(request.COOKIES.get(REFRESH_COOKIE, "")))
+        return _issued(session.rotate(_refresh_input(request)))
 
 
 class LogoutView(BrowserEndpoint):
     def post(self, request: Request) -> Response:
-        session.logout(request.COOKIES.get(REFRESH_COOKIE, ""))
-        response = Response(status=204)
+        session.logout(_refresh_input(request))
+        response = Response({})
         response.delete_cookie(REFRESH_COOKIE, path=REFRESH_PATH, samesite="Strict")
         logger.info("Logout request_id=%s", request.request_id)
         return response

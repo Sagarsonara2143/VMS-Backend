@@ -1,5 +1,7 @@
 # Tenant roles and permissions
 
+All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
+
 [Database activation guide](../tenant-setup.md) — migrations prepared for review only.
 
 After [company selection](tenants.md), use the current Bearer access token with the following routes under `/api/v1/tenants/{tenant_id}/`. All responses are uncached. The actor comes from the authenticated session. Each operation requires current membership in the active company, including for Django superusers.
@@ -9,8 +11,8 @@ After [company selection](tenants.md), use the current Bearer access token with 
 | GET permissions/ | Active membership | Returns tenant_id and a list of effective permission codes. No grants gives an empty list. |
 | GET roles/?page=1 | roles.view | Up to 25 roles with id, name, system_key and permissions. Uses count, next, previous and results. |
 | POST roles/ | roles.create | Send name and a nonempty permissions array. Returns the new custom role with 201. |
-| POST roles/{role_id}/grant/ | roles.assign | Send email for an active member. Returns 204, including on repeat. |
-| POST roles/{role_id}/revoke/ | roles.assign | Send email for an active member. Returns 204, including on repeat. |
+| POST roles/{role_id}/grant/ | roles.assign | Send email for an active member. Returns 200 with empty data, including on repeat. |
+| POST roles/{role_id}/revoke/ | roles.assign | Send email for an active member. Returns 200 with empty data, including on repeat. |
 
 For example, create a read-only role with this body.
 

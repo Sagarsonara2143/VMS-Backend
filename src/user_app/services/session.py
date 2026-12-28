@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True, repr=False)
 class Credentials:
-    """Keep credentials out of logs and API serialization."""
+    """Keep credentials out of logs and implicit representations."""
 
     access: str
     refresh: str
@@ -137,7 +137,7 @@ def rotate(raw: str) -> Credentials:
 
 
 def logout(raw: str) -> None:
-    """Idempotently revoke the session identified by a signed cookie."""
+    """Idempotently revoke the session identified by a signed refresh token."""
     if not raw:
         return
     try:

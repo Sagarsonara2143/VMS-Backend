@@ -21,7 +21,7 @@ class RecoveryTests(SimpleTestCase):
         self.client = Client(enforce_csrf_checks=True)
 
     def post(self, route: str, **body: str):
-        csrf = self.client.get(REFRESH_PATH + "csrf/").json()["csrf"]
+        csrf = self.client.get(REFRESH_PATH + "csrf/").json()["data"]["csrf"]
         return self.client.post(
             REFRESH_PATH + route + "/", body,
             content_type="application/json", HTTP_X_CSRFTOKEN=csrf,
@@ -40,17 +40,17 @@ class RecoveryTests(SimpleTestCase):
             known = self.post("forgot-password", email=user.email)
             unknown = self.post("forgot-password", email="unknown@example.org")
         self.assertEqual(known.status_code, 202)
-        self.assertEqual(known.json(), unknown.json())
+        self.assertEqual(known.json()["data"], unknown.json()["data"])
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn("/#reset?uid=", mail.outbox[0].body)
-        self.assertNotIn("token", known.json())
+        self.assertNotIn("token", known.json()["data"])
 
     def test_challenge_never_issues_cookie(self) -> None:
         challenge = factor.Challenge(uuid4())
         with patch("src.user_app.services.session.login", return_value=challenge):
             response = self.post("login", email="person@example.org", password=token_urlsafe())
         self.assertEqual(response.status_code, 202)
-        self.assertEqual(response.json(), {"challenge": str(challenge.challenge)})
+        self.assertEqual(response.json()["data"], {"challenge": str(challenge.challenge)})
         self.assertNotIn(REFRESH_COOKIE, response.cookies)
 
     def test_disabled_tools_cannot_bypass_factor(self) -> None:

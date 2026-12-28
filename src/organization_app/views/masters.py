@@ -60,7 +60,7 @@ class MasterView(MasterEndpoint):
         if not pk:
             raise MethodNotAllowed("DELETE")
         masters.save_master(self.actor(request), self.model, {"is_active": False}, pk)
-        return Response(status=204)
+        return Response({})
 
 
 class BranchAccessView(MasterEndpoint):
@@ -68,4 +68,4 @@ class BranchAccessView(MasterEndpoint):
         form = BranchAccessSerializer(data=request.data)
         form.is_valid(raise_exception=True)
         masters.branch_access(self.actor(request), pk, **form.validated_data)
-        return Response(status=204)
+        return Response({})

@@ -1,13 +1,17 @@
 # Company onboarding and initial access
 
+All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
+
 [Database setup](../tenant-setup.md) covers application permissions and RLS. Public registration reuses the existing schema.
 
 ## Public registration (Task 9)
 
 Open [Register your company](http://localhost:5173/#register) while signed out. Start a local SMTP catcher on 127.0.0.1 port 1025 before testing with synthetic data. Restart Vite if the login page is stale. Both POSTs use JSON and the CSRF cookie and header from GET `/api/v1/auth/csrf/`. Neither requires a session. Responses are uncached.
 
-1. POST the same required company fields listed below to `/api/v1/tenants/registration/`. A 202 response contains only `{"accepted": true}`. The initial administrator receives a 12-character hexadecimal code valid for 10 minutes. No database writes or account lookup occur in this step.
-2. POST `application` containing the same fields and `verification_code` to `/api/v1/tenants/registration/verify/`. A 201 response contains only `{"status": "pending"}`. A verified email reserves a global identity with an unusable password or reuses an eligible account without changing credentials. The applicant, pending application and submission event commit together under applicant scope. No login, company, membership or role is granted. The existing signed-in flow remains available.
+Company and Location collect details in the browser. Previous step preserves the form while the page stays open. Reloading clears the draft. Contact sends the first request and Verify sends the second.
+
+1. POST the same required company fields listed below to `/api/v1/tenants/registration/`. The 202 data object is `{"accepted": true}`. The initial administrator receives a 12-character hexadecimal code valid for 10 minutes. No database writes or account lookup occur in this step.
+2. POST `application` containing the same fields and `verification_code` to `/api/v1/tenants/registration/verify/`. The 201 data object is `{"status": "pending"}`. A verified email reserves a global identity with an unusable password or reuses an eligible account without changing credentials. The applicant, pending application and submission event commit together under applicant scope. No login, company, membership or role is granted. The existing signed-in flow remains available.
 
 The cache holds a keyed digest of normalized inputs and the code, never the raw application or code. Successful verification consumes that proof before the transaction. An invalid, changed, expired or reused proof returns 400. A conflicting company code or ineligible administrator returns 409. After a conflict or database failure, request a fresh code. Mail or isolation failure returns 503. Development allows five send requests per IP per hour, one per address per minute and ten verification attempts per IP per minute. Excess requests return 429.
 
@@ -51,7 +55,7 @@ Invalid inputs return 400, unauthenticated calls 401, denied actions 403 and mis
 
 Activation locks the application, creates the company and membership, links the submitted settings, provisions [Client Super Admin](roles.md) with explicit grants, and records lifecycle and role events in one transaction. Existing active users retain their passwords. New administrators have an unusable password until they accept the invitation. Inactive identities cannot be reactivated through onboarding.
 
-After commit, Django sends an invitation through the [local mail catcher](recovery.md). Use only synthetic accounts. The link passes the proof through a URL fragment which React removes. POST `/api/v1/auth/accept-invitation/` with CSRF, uid, token and new_password. A separate proof domain prevents use as a reset token. A valid invitation expires after 30 minutes and can set a password once. Success returns 204 and requires a fresh login. Forgot password can resend setup to a pending invitee. Delivery uses a post-commit callback and is not guaranteed during an outage.
+After commit, Django sends an invitation through the [local mail catcher](recovery.md). Use only synthetic accounts. The link passes the proof through a URL fragment which React removes. POST `/api/v1/auth/accept-invitation/` with CSRF, uid, token and new_password. A separate proof domain prevents use as a reset token. A valid invitation expires after 30 minutes and can set a password once. Success returns 200 with empty data and requires a fresh login. Forgot password can resend setup to a pending invitee. Delivery uses a post-commit callback and is not guaranteed during an outage.
 
 ## Activation checklist
 

@@ -91,8 +91,8 @@ def settings_for(
         "SIMPLE_JWT": {
             "ISSUER": "vms-backend",
             "AUDIENCE": "vms-browser",
-            "ACCESS_TOKEN_LIFETIME": timedelta(minutes=5),
-            "REFRESH_TOKEN_LIFETIME": timedelta(hours=8),
+            "ACCESS_TOKEN_LIFETIME": timedelta(minutes=15),
+            "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
         },
         "REST_FRAMEWORK": {
             "EXCEPTION_HANDLER": "common.exceptions.handler.api_exception_handler",
@@ -106,13 +106,14 @@ def settings_for(
             },
             "NUM_PROXIES": 0,
             "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
-            "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+            "DEFAULT_RENDERER_CLASSES": ["common.responses.ApiJSONRenderer"],
             "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
         },
         "USE_TZ": True,
         "TIME_ZONE": "UTC",
         "DEFAULT_AUTO_FIELD": "django.db.models.BigAutoField",
         "SECURE_SSL_REDIRECT": production,
+        "CSRF_FAILURE_VIEW": "common.exceptions.handler.csrf_failure",
         "CSRF_COOKIE_SECURE": production,
         "SESSION_COOKIE_SECURE": production,
     }

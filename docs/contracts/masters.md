@@ -1,10 +1,12 @@
 # Organization settings
 
+All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
+
 Task 8 adds company and branch maintenance to the signed-in company selector. Use [tenant setup](../tenant-setup.md) and [role management](roles.md) first. These development routes remain subject to the same production gate as the directory.
 
 ## HTTP contract
 
-Use Bearer authentication at `/api/v1/tenants/{tenant_id}/{resource}/`. GET returns count, next, previous and results in pages of 25. Use page, search, active and, for branch-owned records, branch_id. POST creates a record with HTTP 201. Append `{id}/` for GET, partial PATCH and DELETE. DELETE deactivates the record and returns 204. PATCH is_active to restore it. No hard delete is exposed.
+Use Bearer authentication at `/api/v1/tenants/{tenant_id}/{resource}/`. GET returns count, next, previous and results in pages of 25. Use page, search, active and, for branch-owned records, branch_id. POST creates a record with HTTP 201. Append `{id}/` for GET, partial PATCH and DELETE. DELETE deactivates the record and returns 200 with empty data. PATCH is_active to restore it. No hard delete is exposed.
 
 All resources accept name, code and optional is_active. Codes are unique within a company per resource, ignoring case.
 

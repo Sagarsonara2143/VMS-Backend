@@ -1,13 +1,15 @@
 # Development account recovery and MFA
 
+All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
+
 Use the [browser session contract](session.md) for CSRF and cookies. Every endpoint below requires POST with JSON under `/api/v1/auth/`. Production authentication remains disabled.
 
 | Route | Request | Result |
 |---|---|---|
 | forgot-password/ | email | 202 with accepted=true for any syntactically valid email. Eligible users receive a link. |
-| reset-password/ | uid, token, new_password | 204 after validation and revocation. Invalid proof or rejected password returns 400. |
+| reset-password/ | uid, token, new_password | 200 with empty data after validation and revocation. Invalid proof or rejected password returns 400. |
 | login/ | email, password, optional enroll=true | 202 with challenge when MFA is needed. Initial enrollment also returns setup_key. No session is issued at this stage. |
-| mfa/verify/ | challenge, code | 200 with access and HttpOnly refresh cookie. First enrollment also returns recovery_codes once. Invalid or consumed proof returns 401. |
+| mfa/verify/ | challenge, code | 200 with access, refresh and an HttpOnly refresh cookie. First enrollment also returns recovery_codes once. Invalid or consumed proof returns 401. |
 
 Pending [administrator invitations](onboarding.md) use a separate one-use setup proof. Forgot password resends a setup link while their password is unusable.
 

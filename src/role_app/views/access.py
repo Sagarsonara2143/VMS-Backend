@@ -71,4 +71,4 @@ class AssignmentView(RoleEndpoint):
         access.change_assignment(
             self.actor(request), role_id=role_id, revoke=revoke, **form.validated_data
         )
-        return Response(status=204)
+        return Response({})

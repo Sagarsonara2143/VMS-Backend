@@ -2,10 +2,12 @@
 
 from rest_framework import serializers
 
+from common.serializers import StrictInput
+
 from ..models import User
 
 
-class LoginSerializer(serializers.Serializer):
+class LoginSerializer(StrictInput):
     """Normalize only the identifier and keep both credentials write-only."""
 
     email = serializers.EmailField(
@@ -17,3 +19,9 @@ class LoginSerializer(serializers.Serializer):
     def validate_email(self, value: str) -> str:
         """Match the account manager's email lookup behavior."""
         return User.objects.normalize_email(value)
+
+
+class RefreshInput(StrictInput):
+    refresh = serializers.CharField(
+        max_length=4096, required=False, write_only=True, trim_whitespace=False,
+    )

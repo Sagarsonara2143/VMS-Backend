@@ -42,10 +42,10 @@ class OnboardingTests(SimpleTestCase):
         with patch(SERVICE + "submit", return_value=self.app) as submit:
             response = self.client.post(BASE, self.fields, format="json")
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["status"], "pending")
+        self.assertEqual(response.json()["data"]["status"], "pending")
         self.assertEqual(submit.call_args.kwargs["fields"]["code"], "example")
         self.assertEqual(submit.call_args.kwargs["actor"], self.actor)
-        self.assertNotIn("admin_email", response.json())
+        self.assertNotIn("admin_email", response.json()["data"])
 
     def test_anonymous_denied(self) -> None:
         self.assertEqual(APIClient().get(BASE).status_code, 401)
@@ -76,7 +76,7 @@ class OnboardingTests(SimpleTestCase):
         self.app.plan_valid = False
         for provider in (False, True):
             with patch(SERVICE + "list_applications", return_value=(provider, 1, [self.app])):
-                row = self.client.get(BASE).json()["results"][0]
+                row = self.client.get(BASE).json()["data"]["results"][0]
                 self.assertEqual("admin_email" in row, provider)
                 self.assertEqual("plan_valid" in row, provider)
 
@@ -201,7 +201,7 @@ class OnboardingTests(SimpleTestCase):
         client = APIClient()
         response = client.post(public, self.fields, format="json")
         self.assertEqual(response.status_code, 202)
-        self.assertEqual(response.json(), {"accepted": True})
+        self.assertEqual(response.json()["data"], {"accepted": True})
         self.assertIn("no-store", response["Cache-Control"])
         self.assertEqual(mail.outbox[0].to, [self.actor.email])
         self.assertEqual(client.post(public, self.fields, format="json").status_code, 429)
@@ -225,7 +225,7 @@ class OnboardingTests(SimpleTestCase):
             reserve.assert_not_called()
             result = verify(self.fields)
             self.assertEqual(result.status_code, 201)
-            self.assertEqual(result.json(), {"status": "pending"})
+            self.assertEqual(result.json()["data"], {"status": "pending"})
             self.assertEqual(verify(self.fields).status_code, 400)
             reserve.assert_called_once_with(self.actor.email)
             scope.assert_called_once_with(self.actor, provider=False)
@@ -280,7 +280,7 @@ class OnboardingTests(SimpleTestCase):
         client = APIClient()
         response = client.get("/api/v1/tenants/time-zones/")
         self.assertEqual(response.status_code, 200)
-        zones = response.json()["timezones"]
+        zones = response.json()["data"]["timezones"]
         self.assertEqual(zones, sorted(set(zones)))
         for zone in ("Asia/Kolkata", "UTC", "America/New_York"):
             self.assertIn(zone, zones)
@@ -293,4 +293,4 @@ class OnboardingTests(SimpleTestCase):
         for path, actor in ((BASE, self.client), ("/api/v1/tenants/registration/", client)):
             result = actor.post(path, self.fields | {"timezone": "ABC"}, format="json")
             self.assertEqual(result.status_code, 400)
-            self.assertIn("timezone", result.json()["errors"])
+            self.assertIn("timezone", result.json()["data"]["errors"])

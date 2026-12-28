@@ -1,5 +1,7 @@
 # Company selection and PostgreSQL isolation
 
+All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
+
 [Database activation guide](../tenant-setup.md) — migrations prepared for review only.
 
 Task 5 covers authenticated company discovery and selection. It grants no tenant business permissions. Use the [role contract](roles.md) for tenant authorization. See [onboarding](onboarding.md) for provider workflows. See [organization settings](masters.md) for branch permissions. An account with no active membership sees an empty directory, including a Django superuser.
@@ -13,7 +15,7 @@ Send the current access JWT as a Bearer credential using the [session contract](
 | `/api/v1/tenants/?page=1` | A page of up to 25 active companies ordered by name and identifier. Returns count, next, previous and results. Page links are relative. |
 | `/api/v1/tenants/{uuid}/context/` | The selected active company after a fresh membership check. Returns id, code and name. |
 
-An example page for a synthetic account follows.
+The following example shows the data object for a synthetic account.
 
 ```json
 {

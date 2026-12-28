@@ -1,6 +1,8 @@
 # VMS V9 — Phase 1 backend implementation plan
 
-**Task 9 — [Public company registration](../docs/contracts/onboarding.md).** Open Register your company before signing in. Choose the company time zone from the server list for future local reports. Verify the administrator email to submit a pending application. This reuses the existing schema and grants no access. Run a local mail catcher on port 1025 and test expiry, duplicate submission and approval with synthetic data. Billing validation and provider approval are still required.
+**Task 10 — [Response format and session expiry](../docs/contracts/responses.md).** Deploy both clients and server together. Each JSON response has success, message and data. Empty actions now use HTTP 200. Completed authentication returns access and refresh tokens. Access lasts 15 minutes and the refresh deadline is seven days from login. Check errors, automatic rotation, expiry and replay before rollout.
+
+**Task 9 — [Public company registration](../docs/contracts/onboarding.md).** Open Register your company before signing in. The form groups Company, Location, Contact and Verify into four steps. Choose the company time zone from the server list for future local reports. Verify the administrator email to submit a pending application. This reuses the existing schema and grants no access. Run a local mail catcher on port 1025 and test expiry, duplicate submission and approval with synthetic data. Billing validation and provider approval are still required.
 
 **Task 8 — [Organization settings](../docs/contracts/masters.md).** Branches, departments, designations, employee hosts, gates and branch grants are connected to React. [Database setup and 503 diagnostics](../docs/tenant-setup.md) cover the prepared migrations and the restricted runtime role. No migrations were applied. Live isolation checks, imports and gate QR workflows remain pending.
 
@@ -58,15 +60,15 @@ Start with steps 1–4 and the basic session portion of step 5. Use synthetic lo
 | Request under /api/v1/ | React action | Expected result |
 |---|---|---|
 | GET auth/csrf/ | Initialize form or reload | 200 with CSRF token for X-CSRFToken |
-| POST auth/login/ | Submit email and password | 200 with access and refresh cookie. 202 when MFA is required |
+| POST auth/login/ | Submit email and password | 200 with both tokens and refresh cookie. 202 when MFA is required |
 | GET auth/me/ | Load authenticated shell | 200 with safe identity and authorized context only |
-| POST auth/refresh/ | Restore on reload or recover once from expiry | 200 with new access and rotated cookie, 401 clears session |
-| POST auth/logout/ | Sign out | 204 after revocation and cookie removal |
+| POST auth/refresh/ | Restore on reload or recover once from expiry | 200 with both tokens and rotated cookie, 401 clears session |
+| POST auth/logout/ | Sign out | 200 after revocation and cookie removal |
 | POST auth/forgot-password/ | Request recovery | 202 with identical response for known and unknown email |
-| POST auth/reset-password/ | Submit single-use proof and new password | 204 and revoke prior sessions |
+| POST auth/reset-password/ | Submit single-use proof and new password | 200 and revoke prior sessions |
 | POST auth/mfa/verify/ | Complete challenge | 200 only after verified TOTP or unused recovery code |
 
-The last three routes complete step 5 after the basic flow. Confirm tenant selection and production session and MFA policies before rollout. Map 400 field errors, generic 401, 403 denial and 429 retry guidance to the form. Use code, message, errors and request_id for API failures.
+The last three routes complete step 5 after the basic flow. Confirm tenant selection and production session and MFA policies before rollout. Map 400 field errors, generic 401, 403 denial and 429 retry guidance to the form. Use message and data.code, data.errors and data.request_id for API failures.
 
 **First acceptance run** — Open React, submit invalid credentials, sign in successfully, load the protected identity view, reload, expire access during two requests, verify one refresh, log out and reload. Confirm the old refresh fails and the next user sees no previous data. Test unavailable API and CSRF rejection. Record the API test and browser evidence together.
 

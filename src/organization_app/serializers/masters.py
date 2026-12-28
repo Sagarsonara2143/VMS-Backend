@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from common.serializers import StrictInput
+
 from src.gate_app.enums import Direction, GateType
 from ..enums import BranchType, EmploymentStatus
 
@@ -45,7 +47,7 @@ class GateSerializer(DepartmentSerializer):
     direction = serializers.ChoiceField(choices=Direction.choices)
 
 
-class BranchAccessSerializer(serializers.Serializer):
+class BranchAccessSerializer(StrictInput):
     email = serializers.EmailField(max_length=254)
     grant = serializers.BooleanField()
 

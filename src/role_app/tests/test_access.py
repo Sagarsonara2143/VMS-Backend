@@ -38,7 +38,7 @@ class RoleTests(SimpleTestCase):
         actor = read.call_args.args[0]
         self.assertEqual(actor.user_id, self.user.pk)
         self.assertEqual(actor.tenant_id, self.actor.tenant_id)
-        self.assertEqual(response.json()["tenant_id"], str(actor.tenant_id))
+        self.assertEqual(response.json()["data"]["tenant_id"], str(actor.tenant_id))
         self.assertIn("no-store", response["Cache-Control"])
 
     def test_deny_by_default(self) -> None:
@@ -77,7 +77,7 @@ class RoleTests(SimpleTestCase):
                 response = self.client.post(
                     f"{self.roles}{uuid4()}/{action}/", {"email": "member@example.org"}, format="json"
                 )
-            self.assertEqual(response.status_code, 204)
+            self.assertEqual(response.status_code, 200)
             self.assertEqual(change.call_args.kwargs["revoke"], action == "revoke")
 
     def test_foreign_or_missing_target_hidden(self) -> None:
@@ -122,7 +122,7 @@ class RoleTests(SimpleTestCase):
             )
         self.assertEqual(response.status_code, 201)
         self.assertEqual(set(create.call_args.kwargs["permissions"]), {"roles.view"})
-        self.assertEqual(response.json()["permissions"], ["roles.view"])
+        self.assertEqual(response.json()["data"]["permissions"], ["roles.view"])
 
     def test_assignment_is_idempotent_and_audits_only_on_change(self) -> None:
         target = uuid4()
@@ -149,8 +149,8 @@ class RoleTests(SimpleTestCase):
     def test_roles_bounded_and_scoped(self) -> None:
         with patch(SERVICE + "list_roles", return_value=(51, [])) as read:
             response = self.client.get(self.roles, {"page": 2, "page_size": 2000})
-        self.assertEqual(response.json()["next"], self.roles + "?page=3")
-        self.assertEqual(response.json()["previous"], self.roles + "?page=1")
+        self.assertEqual(response.json()["data"]["next"], self.roles + "?page=3")
+        self.assertEqual(response.json()["data"]["previous"], self.roles + "?page=1")
         self.assertEqual(read.call_args.kwargs, {"limit": 25, "offset": 25})
 
     def test_rls_failure_prevents_permission_lookup(self) -> None:

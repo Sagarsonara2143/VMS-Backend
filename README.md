@@ -1,6 +1,8 @@
 # VMS-Backend
 
-**Task 9 — [Public company registration](docs/contracts/onboarding.md).** Open Register your company before signing in. Choose the company time zone from the server list for future local reports. Verify the administrator email to submit a pending application. This reuses the existing schema and grants no access. Run a local mail catcher on port 1025 and test expiry, duplicate submission and approval with synthetic data. Billing validation and provider approval are still required.
+**Task 10 — [Response format and session expiry](docs/contracts/responses.md).** Deploy both clients and server together. Each JSON response has success, message and data. Empty actions now use HTTP 200. Completed authentication returns access and refresh tokens. Access lasts 15 minutes and the refresh deadline is seven days from login. Check errors, automatic rotation, expiry and replay before rollout.
+
+**Task 9 — [Public company registration](docs/contracts/onboarding.md).** Open Register your company before signing in. The form groups Company, Location, Contact and Verify into four steps. Choose the company time zone from the server list for future local reports. Verify the administrator email to submit a pending application. This reuses the existing schema and grants no access. Run a local mail catcher on port 1025 and test expiry, duplicate submission and approval with synthetic data. Billing validation and provider approval are still required.
 
 **Task 8 — [Organization settings](docs/contracts/masters.md).** Branches, departments, designations, employee hosts, gates and branch grants are connected to React. [Database setup and 503 diagnostics](docs/tenant-setup.md) cover the prepared migrations and the restricted runtime role. No migrations were applied. Live isolation checks, imports and gate QR workflows remain pending.
 

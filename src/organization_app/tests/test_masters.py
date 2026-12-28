@@ -37,7 +37,7 @@ class MasterTests(SimpleTestCase):
             response = self.client.post(self.base + "branches/", self.fields, format="json")
         self.assertEqual(response.status_code, 201)
         self.assertEqual(save.call_args.args[0].tenant_id, self.actor.tenant_id)
-        self.assertNotIn("tenant_id", response.json())
+        self.assertNotIn("tenant_id", response.json()["data"])
 
     def test_reject_privileged_fields_and_unknown_choice(self) -> None:
         for extra in ({"tenant_id": str(uuid4())}, {"id": str(uuid4())}, {"kind": "invalid"}):
@@ -70,7 +70,7 @@ class MasterTests(SimpleTestCase):
         uid = uuid4()
         with patch(SERVICE + "save_master") as save:
             response = self.client.delete(self.base + f"employees/{uid}/")
-        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.status_code, 200)
         self.assertEqual(save.call_args.args[2:], ({"is_active": False}, uid))
 
     def test_gate_direction_required(self) -> None:

@@ -41,7 +41,7 @@ class ResetPasswordView(BrowserEndpoint):
             raise ValidationError({"token": ["Invalid or expired link."]}) from exc
         except PasswordError as exc:
             raise ValidationError({"new_password": exc.messages}) from exc
-        return Response(status=204)
+        return Response({})
 
 
 class AcceptInvitationView(ResetPasswordView):

@@ -628,39 +628,25 @@ Avoid exposing unnecessary CRUD actions automatically.
 
 Maintain a consistent, documented API response contract.
 
-Prefer standard DRF response conventions unless a custom response envelope is explicitly approved.
-
-Example resource response:
+Use the approved [VMS JSON response contract](docs/contracts/responses.md) across all endpoints. Return payloads directly from views and let the shared renderer wrap successful responses. Keep pagination inside data. For completed actions without a resource use HTTP 200 with an empty object in data.
 
 ```json
 {
-  "id": "resource-id",
-  "status": "approved",
-  "created_at": "2026-01-01T10:00:00Z"
+  "success": true,
+  "message": "Operation completed successfully.",
+  "data": {}
 }
 ```
 
-Example paginated response:
-
 ```json
 {
-  "count": 100,
-  "next": null,
-  "previous": null,
-  "results": []
-}
-```
-
-Example standardized error response:
-
-```json
-{
-  "code": "validation_error",
+  "success": false,
   "message": "Request validation failed.",
-  "errors": {
-    "email": ["Enter a valid email address."]
-  },
-  "request_id": "request-correlation-id"
+  "data": {
+    "code": "validation_error",
+    "errors": { "email": ["Enter a valid email address."] },
+    "request_id": "request-correlation-id"
+  }
 }
 ```
 
@@ -672,7 +658,6 @@ Use correct HTTP status codes, including:
 
 - 200 OK.
 - 201 Created.
-- 204 No Content.
 - 400 Bad Request.
 - 401 Unauthorized.
 - 403 Forbidden.

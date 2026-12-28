@@ -2,6 +2,8 @@
 
 from rest_framework import serializers
 
+from common.serializers import StrictInput
+
 from ..constants import REGISTRATION_CODE_LENGTH
 from ..enums import TenantStatus
 from ..models import CompanyApplication
@@ -61,22 +63,12 @@ class ApplicationQuery(TenantPageSerializer):
     search = serializers.CharField(max_length=100, required=False, allow_blank=True)
 
 
-class DecisionInput(serializers.Serializer):
+class DecisionInput(StrictInput):
     reason = serializers.CharField(max_length=300)
 
-    def validate(self, attrs: dict) -> dict:
-        if set(self.initial_data) != {"reason"}:
-            raise serializers.ValidationError("Only the decision reason is accepted.")
-        return attrs
 
-
-class RegistrationVerification(serializers.Serializer):
+class RegistrationVerification(StrictInput):
     application = ApplicationInput()
     verification_code = serializers.RegexField(
         r"^[0-9a-fA-F]+$", min_length=REGISTRATION_CODE_LENGTH, max_length=REGISTRATION_CODE_LENGTH
     )
-
-    def validate(self, attrs: dict) -> dict:
-        if set(self.initial_data) != set(self.fields):
-            raise serializers.ValidationError("Unsupported verification fields.")
-        return attrs

@@ -35,9 +35,9 @@ class DirectoryTests(SimpleTestCase):
         read.assert_called_once_with(actor_id=self.actor.pk, offset=25, limit=25)
         self.assertEqual(response.status_code, 200)
         self.assertIn("no-store", response["Cache-Control"])
-        self.assertEqual(response.json()["next"], URL + "?page=3")
-        self.assertEqual(response.json()["previous"], URL + "?page=1")
-        self.assertEqual(set(response.json()["results"][0]), {"id", "code", "name"})
+        self.assertEqual(response.json()["data"]["next"], URL + "?page=3")
+        self.assertEqual(response.json()["data"]["previous"], URL + "?page=1")
+        self.assertEqual(set(response.json()["data"]["results"][0]), {"id", "code", "name"})
 
     def test_invalid_page_rejected(self) -> None:
         self.client.force_authenticate(user=self.actor)
@@ -48,7 +48,7 @@ class DirectoryTests(SimpleTestCase):
         with patch(VIEW + "tenant_context", return_value=nullcontext(self.tenant)) as scope:
             response = self.client.get(self.detail)
         scope.assert_called_once_with(actor_id=self.actor.pk, tenant_id=self.tenant.pk)
-        self.assertEqual(response.json()["id"], str(self.tenant.pk))
+        self.assertEqual(response.json()["data"]["id"], str(self.tenant.pk))
 
     def test_invisible_company_does_not_disclose_ownership(self) -> None:
         self.actor.is_superuser = True

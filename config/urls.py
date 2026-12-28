@@ -5,6 +5,9 @@ from django.urls import include, path
 
 from . import health
 
+handler400 = "common.exceptions.handler.bad_request"
+handler403 = "common.exceptions.handler.forbidden"
+handler404 = "common.exceptions.handler.not_found"
 handler500 = "common.exceptions.handler.server_error"
 
 urlpatterns = [

@@ -17,7 +17,7 @@ class SessionTests(TestCase):
         self.user = User.objects.create_user("person@example.org", self.password)
 
     def post(self, action: str, **body: str):
-        csrf = self.client.get(REFRESH_PATH + "csrf/").json()["csrf"]
+        csrf = self.client.get(REFRESH_PATH + "csrf/").json()["data"]["csrf"]
         return self.client.post(
             REFRESH_PATH + action + "/", body,
             content_type="application/json", HTTP_X_CSRFTOKEN=csrf,
@@ -26,9 +26,9 @@ class SessionTests(TestCase):
     def login(self) -> str:
         response = self.post("login", email=self.user.email, password=self.password)
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(set(response.json()), {"access"})
+        self.assertEqual(set(response.json()["data"]), {"access", "refresh"})
         self.assertTrue(response.cookies[REFRESH_COOKIE]["httponly"])
-        return response.json()["access"]
+        return response.json()["data"]["access"]
 
     def profile(self, access: str):
         return self.client.get(REFRESH_PATH + "me/", HTTP_AUTHORIZATION=f"Bearer {access}")
@@ -41,19 +41,19 @@ class SessionTests(TestCase):
 
     def test_rotation_and_replay_revoke_session(self) -> None:
         access = self.login()
-        self.assertEqual(self.profile(access).json(), {"email": self.user.email})
+        self.assertEqual(self.profile(access).json()["data"], {"email": self.user.email})
         old = self.client.cookies[REFRESH_COOKIE].value
         response = self.post("refresh")
         self.assertEqual(response.status_code, 200)
         self.assertNotEqual(old, self.client.cookies[REFRESH_COOKIE].value)
         self.client.cookies[REFRESH_COOKIE] = old
         self.assertEqual(self.post("refresh").status_code, 401)
-        self.assertEqual(self.profile(response.json()["access"]).status_code, 401)
+        self.assertEqual(self.profile(response.json()["data"]["access"]).status_code, 401)
 
     def test_logout_is_idempotent(self) -> None:
         access = self.login()
-        self.assertEqual(self.post("logout").status_code, 204)
-        self.assertEqual(self.post("logout").status_code, 204)
+        self.assertEqual(self.post("logout").status_code, 200)
+        self.assertEqual(self.post("logout").status_code, 200)
         self.assertEqual(self.profile(access).status_code, 401)
 
     def test_password_change_invalidates_session(self) -> None:
@@ -69,7 +69,7 @@ class SessionTests(TestCase):
         for email in (self.user.email, "absent@example.org"):
             response = self.post("login", email=email, password=self.password)
             self.assertEqual(response.status_code, 401)
-            self.assertEqual(response.json()["code"], "unauthorized")
+            self.assertEqual(response.json()["data"]["code"], "unauthorized")
             self.assertNotIn(REFRESH_COOKIE, response.cookies)
 
     def test_reset_ends_session_and_cannot_be_replayed(self) -> None:
@@ -81,7 +81,7 @@ class SessionTests(TestCase):
             "token": default_token_generator.make_token(self.user),
             "new_password": token_urlsafe(),
         }
-        self.assertEqual(self.post("reset-password", **body).status_code, 204)
+        self.assertEqual(self.post("reset-password", **body).status_code, 200)
         self.assertEqual(self.post("reset-password", **body).status_code, 400)
         self.assertEqual(self.profile(access).status_code, 401)
         self.assertEqual(self.post("refresh").status_code, 401)
@@ -95,18 +95,18 @@ class SessionTests(TestCase):
             enrollment = self.post("login", **credentials, enroll=True)
             self.assertEqual(enrollment.status_code, 202)
             self.assertNotIn(REFRESH_COOKIE, enrollment.cookies)
-            pending = enrollment.json()
+            pending = enrollment.json()["data"]
             code = pyotp.TOTP(pending["setup_key"]).now()
             confirmed = self.post("mfa/verify", challenge=pending["challenge"], code=code)
             self.assertEqual(confirmed.status_code, 200)
-            backup = confirmed.json()["recovery_codes"][0]
+            backup = confirmed.json()["data"]["recovery_codes"][0]
             self.assertEqual(
                 self.post("mfa/verify", challenge=pending["challenge"], code=backup).status_code,
                 401,
             )
             for expected in (200, 401):
-                challenge = self.post("login", **credentials).json()
+                challenge = self.post("login", **credentials).json()["data"]
                 self.assertEqual(set(challenge), {"challenge"})
                 result = self.post("mfa/verify", **challenge, code=backup)
                 self.assertEqual(result.status_code, expected)
-                self.assertNotIn("recovery_codes", result.json())
+                self.assertNotIn("recovery_codes", result.json()["data"])
