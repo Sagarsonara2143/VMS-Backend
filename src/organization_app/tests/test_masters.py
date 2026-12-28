@@ -84,11 +84,14 @@ class MasterTests(SimpleTestCase):
     def test_directory_diagnostic(self) -> None:
         with patch("src.tenant_app.management.commands.check_tenant_setup.connection") as db:
             cursor = db.cursor.return_value.__enter__.return_value
+            cursor.fetchall.return_value = [("billing_app_trialsubscription",)]
             cursor.fetchone.side_effect = [(True,), None, None]
             with self.assertRaises(CommandError) as error:
                 call_command("check_tenant_setup", stdout=StringIO())
             self.assertIn("bypasses RLS", str(error.exception))
             self.assertIn("tenant_app_tenant missing", str(error.exception))
+            self.assertIn("SELECT on billing_app_trialsubscription", str(error.exception))
+            cursor.fetchall.return_value = []
             cursor.fetchone.side_effect = [(False,), (True, True, True), (True, True, True)]
             output = StringIO()
             call_command("check_tenant_setup", stdout=output)

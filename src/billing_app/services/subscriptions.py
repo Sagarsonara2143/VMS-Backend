@@ -3,6 +3,8 @@
 import logging
 from uuid import UUID
 
+from django.conf import settings
+
 from src.tenant_app.services.onboarding import billing_application
 from src.user_app.models import User
 
@@ -30,4 +32,5 @@ def manage_subscription(
         "Subscription review actor=%s application=%s started=%s request_id=%s",
         actor.pk, application_id, created, request_id,
     )
+    result["stripe_enabled"] = settings.STRIPE_ENABLED
     return result, created

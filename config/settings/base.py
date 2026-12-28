@@ -9,6 +9,7 @@ from pathlib import Path
 from django.core.exceptions import ImproperlyConfigured
 
 from .mail import mail_settings
+from .payments import payment_settings
 
 
 def settings_for(
@@ -33,14 +34,14 @@ def settings_for(
     origin = environment.get("VMS_FRONTEND_ORIGIN", "http://localhost:5173")
     if not production and origin not in {"http://localhost:5173", "http://127.0.0.1:5173"}:
         raise ImproperlyConfigured("Use a trusted local VMS_FRONTEND_ORIGIN")
-    billing = environment.get("VMS_BILLING_ENABLED", "false").lower()
-    if billing not in {"true", "false"}:
-        raise ImproperlyConfigured("Invalid VMS_BILLING_ENABLED")
+    billing = not production
     staff_mfa = environment.get("VMS_REQUIRE_STAFF_MFA", "false").lower()
     if staff_mfa not in {"true", "false"}:
         raise ImproperlyConfigured("Invalid VMS_REQUIRE_STAFF_MFA")
-    return {
-        "BILLING_ENABLED": billing == "true",
+    payments = payment_settings(environment, production=production, billing=billing)
+    result = {
+        **payments,
+        "BILLING_ENABLED": billing,
         "VMS_MFA_KEY": environment.get("VMS_MFA_KEY", ""),
         "REQUIRE_STAFF_MFA": staff_mfa == "true",
         "FRONTEND_ORIGIN": origin,
@@ -109,7 +110,7 @@ def settings_for(
             ),
             "DEFAULT_THROTTLE_RATES": {
                 "anon": "10/min", "recovery": "5/min", "factor": "10/min",
-                "company_submit": "5/hour", "registration_send": "5/hour",
+                "stripe_checkout": "10/hour", "company_submit": "5/hour", "registration_send": "5/hour",
                 "registration_verify": "10/min",
             },
             "NUM_PROXIES": 0,
@@ -125,3 +126,4 @@ def settings_for(
         "CSRF_COOKIE_SECURE": production,
         "SESSION_COOKIE_SECURE": production,
     }
+    return result

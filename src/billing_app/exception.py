@@ -11,3 +11,7 @@ class BillingDenied(Exception):
 
 class BillingUnavailable(Exception):
     """Billing storage is unavailable."""
+
+
+class InvalidPaymentEvent(Exception):
+    """The request cannot be authenticated as a supported Stripe event."""

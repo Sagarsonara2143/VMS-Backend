@@ -1,14 +1,14 @@
 # Plans and trial subscriptions
 
-Task 13 implements the initial platform catalog and onboarding trial. The pilot uses immutable pricing, monthly or annual cycles, a three-letter uppercase currency field and a trial duration of 0–90 days. Zero disables trials. These limits are implementation choices for review. Currency format is checked without verifying that the currency exists. There are no predefined prices, automatic charges or recurring payment instructions.
+Task 13 implements the initial platform catalog and onboarding trial. The pilot uses immutable pricing, monthly or annual cycles, a three-letter uppercase currency field and a trial duration of 0–90 days. Zero disables trials. These limits are implementation choices for review. Currency format is checked without verifying that the currency exists. There are no predefined prices. Recurring charges require the separate [Stripe sandbox](stripe.md) and payer confirmation.
 
 ## Enable locally after review
 
-The following steps require a separately approved database deployment. Keep the feature disabled and stop application traffic during the schema and privilege transition. The restricted Django runtime must never own the tables or run migrations.
+The following steps require a separately approved database deployment. Stop application traffic during the schema and privilege transition. The restricted Django runtime must never own the tables or run migrations.
 
 1. Review `billing_app.0002_catalog_trials` and `0003_trial_isolation` and the output of `python manage.py migrate --plan` with an authorized schema owner. Review dependencies before applying the billing target. The second migration adds a restrictive tenant policy. The runtime needs SELECT on the new trial table before normal directory traffic resumes.
-2. After approval, the schema owner can run `python manage.py migrate billing_app 0003_trial_isolation` on the intended development database. Wait for Django to create the new permission. Reversing the schema migration would remove catalog and subscription data. Disabling the feature is safer for application rollback.
-3. Apply these restricted grants in the local development database as its authorized owner. Keep the paid evidence table read-only for the application.
+2. After approval, the schema owner can run `python manage.py migrate billing_app 0003_trial_isolation` on the intended development database. Wait for Django to create the new permission. Reversing the schema migration would remove catalog and subscription data. Review data retention before any rollback.
+3. Apply these restricted grants in the local development database as its authorized owner. Apply the additional [local Stripe grants](stripe.md) when installing the checkout tables.
 
 ```sql
 GRANT SELECT, INSERT ON billing_app_plan, billing_app_trialsubscription TO vms_runtime;
@@ -36,7 +36,7 @@ WHERE u.email = 'admin@vms.com' AND u.is_active AND u.is_staff
 ON CONFLICT (user_id, permission_id) DO NOTHING;
 ```
 
-5. Configure `VMS_BILLING_ENABLED=true` in the private backend environment, restart Django with the restricted role and sign in again. Check both management flags on GET `/api/v1/auth/me/`. The billing flag defaults to false. Production browser routes remain disabled.
+5. Restart Django with the restricted role and sign in again. Check both management flags on GET `/api/v1/auth/me/`. The local catalog is enabled automatically for authorized staff. Production browser routes remain disabled.
 6. Choose **Plans and pricing → Create a plan**. Enter approved terms including at least one module and positive trial days. Under **Company applications → Pending → Review application**, select a plan and confirm **Start free trial**. The trial starts immediately. Refresh if needed. Enter a decision reason and use **Approve and activate** separately. Activation can send an invitation to the nominated administrator. Use only authorized recipients.
 
 ## API contract
@@ -58,4 +58,4 @@ Plan input requires name, lowercase code, decimal price with two fractional digi
 - Status is pending, trial, active, scheduled, expired or revoked. Time windows include the start and exclude the end. The first trusted paid record takes precedence even when revoked or expired. Paid writers must lock the same application. This implementation does not accept payment confirmations from a browser.
 - Provisioning links a trial to a single tenant in the activation transaction. The restrictive policy excludes expired trial companies from membership access unless current paid evidence supersedes the trial. Provider review remains available. Directory enforcement persists with the billing UI disabled. There is no background tenant status rewrite.
 - Before enabling real use, test migrations, grants and rollback on isolated PostgreSQL. Test simultaneous trial requests and activation, disabled plans, denied roles, two-company isolation, expiry at the boundary, replacement by paid evidence, revocation and invitation delivery. Verify provider access after sign-in and refresh.
-- Pending work includes trusted payment ingestion, paid-only tenant expiry enforcement, plan archival, plan changes, usage and module enforcement, renewals, invoicing, discounts, taxes and refunds. The catalog stores limits without enforcing them.
+- The Stripe sandbox adds paid evidence and renewal handling for linked Checkout orders. Live verification, plan archival, usage enforcement, discounts, taxes and refunds remain pending. The catalog stores limits without enforcing them.

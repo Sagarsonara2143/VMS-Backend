@@ -27,6 +27,15 @@ class Command(BaseCommand):
                     issues.append(f"{table} missing. Review pending migrations.")
                 elif not all(state):
                     issues.append(f"{table} requires enforced RLS, SELECT and policy {policy}.")
+            cursor.execute(
+                """SELECT relname FROM pg_class WHERE oid IN (
+                       to_regclass('billing_app_trialsubscription'),
+                       to_regclass('billing_app_stripecheckout'),
+                       to_regclass('billing_app_planvalidation')
+                   ) AND NOT has_table_privilege(oid, 'SELECT')"""
+            )
+            for (table,) in cursor.fetchall():
+                issues.append(f"Directory policy requires SELECT on {table}. Check billing grants.")
         if issues:
             raise CommandError("\n".join(issues))
         self.stdout.write("Directory tables, read access and runtime RLS checks passed.")

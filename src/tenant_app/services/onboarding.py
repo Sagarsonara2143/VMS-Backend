@@ -9,7 +9,7 @@ from django.conf import settings
 from django.db import DatabaseError, IntegrityError, connection, transaction
 
 from src.billing_app.selectors.plans import has_valid_plan
-from src.billing_app.services.trials import link_trial
+from src.billing_app.services.trials import link_checkout, link_trial
 from src.user_app.services.invitations import invite_or_get, reserve_applicant
 from src.role_app.services.provisioning import provision_client_admin
 from src.user_app.models import User
@@ -131,6 +131,7 @@ def _activate(application: CompanyApplication, actor: User, request_id: str) -> 
     application.tenant = tenant
     application.save(update_fields=["tenant"])
     link_trial(application_id=application.pk, tenant_id=tenant_id)
+    link_checkout(application_id=application.pk, tenant_id=tenant_id)
     Membership.objects.create(tenant=tenant, user=administrator)
     provision_client_admin(
         tenant_id=tenant.pk, user_id=administrator.pk, actor_id=actor.pk, request_id=request_id
@@ -187,3 +188,19 @@ def billing_application(*, actor: User, application_id: UUID, lock: bool) -> Ite
         if not application:
             raise TenantAccessDeniedError
         yield application
+
+
+def lock_payment_application(application_id: UUID, *, using: str) -> UUID | None:
+    """Lock a single application for the verified Stripe order."""
+    from django.db import connections
+
+    with connections[using].cursor() as cursor:
+        cursor.execute(
+            """SELECT row_security_active('tenant_app_companyapplication'),
+                      set_config('vms.payment_application', %s, true)""", [str(application_id)],
+        )
+        if not cursor.fetchone()[0]:
+            raise IsolationUnavailableError
+    return CompanyApplication.objects.using(using).select_for_update().values_list(
+        "tenant_id", flat=True
+    ).get(pk=application_id)

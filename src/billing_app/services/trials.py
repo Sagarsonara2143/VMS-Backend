@@ -38,3 +38,13 @@ def start_trial(
         application=application, plan=plan, created_by=actor, request_id=request_id,
         starts_at=now, ends_at=now + timedelta(days=plan.trial_days),
     ), True
+
+
+def link_checkout(*, application_id: UUID, tenant_id: UUID) -> None:
+    """Attach settled Checkout evidence during initial provisioning."""
+    from ..models import StripeCheckout
+
+    if settings.STRIPE_ENABLED:
+        StripeCheckout.objects.filter(
+            application_id=application_id, tenant_id=None, subscription_id__isnull=False
+        ).update(tenant_id=tenant_id)

@@ -2,10 +2,12 @@
 
 from django.utils.decorators import method_decorator
 from django.views.decorators.cache import never_cache
-from rest_framework.exceptions import APIException, PermissionDenied
+from rest_framework.exceptions import APIException, NotFound, PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from src.tenant_app.exception import IsolationUnavailableError, ProviderAccessDenied, TenantAccessDeniedError
 
 from ..exception import BillingConflict, BillingDenied, BillingUnavailable
 from ..serializers.catalog import CatalogQuery, PlanInput, PlanOutput
@@ -15,9 +17,11 @@ from ..services import catalog
 @method_decorator(never_cache, name="dispatch")
 class BillingEndpoint(APIView):
     def handle_exception(self, exc: Exception) -> Response:
-        if isinstance(exc, BillingDenied):
+        if isinstance(exc, TenantAccessDeniedError):
+            exc = NotFound()
+        elif isinstance(exc, (ProviderAccessDenied, BillingDenied)):
             exc = PermissionDenied()
-        elif isinstance(exc, (BillingUnavailable, BillingConflict)):
+        elif isinstance(exc, (BillingUnavailable, BillingConflict, IsolationUnavailableError)):
             status = 409 if isinstance(exc, BillingConflict) else 503
             exc = APIException()
             exc.status_code = status
