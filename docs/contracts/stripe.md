@@ -42,8 +42,16 @@ Use the [customer offers and Checkout flow](billing.md) after email verification
 - The handler checks signature freshness, rejects live events, retrieves the stored Checkout session from Stripe outside database locks and verifies the subscription, customer, item, interval, currency, period, invoice and paid payment intent. A browser redirect has no authority. New orders require an active subscription and full matching payment. The reconciliation service locks the application and records the payment and unique receipt atomically. A concurrent revision returns 503 for retry. Terminal cancellation cannot be undone by an old delivery. A past-due renewal keeps the original access deadline including configured grace.
 - Initial verified settlement atomically provisions the company, membership and admin role with the event receipt. The password setup link is sent after commit. No approval step is required.
 
+## Checkout retries
+
+The pinned SDK sends card-only `allowed_payment_method_types` and disables Managed Payments for this sandbox session only. Account defaults stay unchanged. Reassess tax handling before any production rollout.
+
+A customer can resume a staff reservation for their own pending application. The service rechecks the application, plan and order under the application lock before binding the session. Row security stays enabled and order scope ends with the transaction. Going back from Checkout leaves the session open for retry.
+
+Keep the same payload when retrying a Stripe idempotency key. If a deployment changes parameters and Stripe rejects the key, stop issuing attempts for that order. Check Stripe for an existing session or subscription by order reference. Reconcile any match before retrying. Only retire an unbound reservation after confirming no payment or session exists. Preserve its history.
+
 ## Verification and limitations
 
 Use the [Stripe sandbox test guide](https://docs.stripe.com/testing) for success, failure, authentication and renewal cases. Verify portal cancellation, repeated and reordered delivery, concurrent provisioning, expiration and isolation between two synthetic companies. Confirm receipt uniqueness, unchanged permissions and absence of credentials in logs. Inspect failed deliveries in Stripe and resend them after fixing configuration. Duplicate accepted event IDs do not repeat writes.
 
-The SDK has been exercised with synthetic responses. Real sandbox delivery and payment lifecycle changes require account verification. Partial payments, taxes, discounts, refunds, dispute reversal, automated reconciliation of missed webhooks and production deployment remain outside this sandbox. Disable new checkout issuance and reconcile any outstanding sessions before disabling the sandbox.
+The signed replay test uses the Stripe verifier with synthetic deliveries and mocked persistence. Local polling exercises a separate delivery path. Partial payments, taxes, discounts, refunds, dispute reversal, automated reconciliation of missed webhooks and production deployment remain outside this sandbox. Disable new checkout issuance and reconcile any outstanding sessions before disabling the sandbox.

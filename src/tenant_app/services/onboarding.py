@@ -18,6 +18,7 @@ from ..constants import PAGE_SIZE
 from ..enums import CompanyAction, TenantStatus
 from ..exception import (
     ApplicationConflict,
+    CompanyCodeTaken,
     IsolationUnavailableError,
     ProviderAccessDenied,
     TenantAccessDeniedError,
@@ -37,10 +38,9 @@ def _transaction() -> Iterator[None]:
             yield
     except IntegrityError as exc:
         constraint = getattr(getattr(exc.__cause__, "diag", None), "constraint_name", None)
-        if constraint in {
-            "application_code_unique", "tenant_code_unique", "one_company_per_admin_email",
-            "membership_one_company",
-        }:
+        if constraint in {"application_code_unique", "tenant_code_unique"}:
+            raise CompanyCodeTaken from exc
+        if constraint in {"one_company_per_admin_email", "membership_one_company"}:
             raise ApplicationConflict from exc
         raise IsolationUnavailableError from exc
     except DatabaseError as exc:

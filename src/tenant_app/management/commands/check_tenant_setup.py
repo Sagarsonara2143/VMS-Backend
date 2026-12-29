@@ -56,6 +56,16 @@ class Command(BaseCommand):
             )
             for (item,) in cursor.fetchall():
                 issues.append(f"Check paid onboarding migrations and UPDATE grants for {item}.")
+            cursor.execute(
+                """SELECT relname FROM pg_class WHERE oid IN (
+                       to_regclass('tenant_app_companyapplication'), to_regclass('tenant_app_tenant')
+                   ) AND NOT EXISTS (
+                       SELECT 1 FROM pg_policy WHERE polrelid = pg_class.oid
+                         AND polname = 'registration_code_lookup'
+                   )"""
+            )
+            for (table,) in cursor.fetchall():
+                issues.append(f"{table} needs the registration code lookup policy from tenant_app.0005.")
         if issues:
             raise CommandError("\n".join(issues))
         self.stdout.write("Directory tables, read access and runtime RLS checks passed.")

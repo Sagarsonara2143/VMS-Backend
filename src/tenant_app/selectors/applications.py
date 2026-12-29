@@ -2,12 +2,15 @@
 
 from uuid import UUID
 
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Count, Q
+from django.db.models.functions import Lower, Trim
 
 from src.billing_app.selectors.plans import plan_indicator
 
 from ..enums import TenantStatus
-from ..models import CompanyApplication
+from ..exception import IsolationUnavailableError
+from ..models import CompanyApplication, Tenant
 
 
 def applications(
@@ -37,3 +40,45 @@ def applications(
     else:
         count = totals[status] if status else sum(totals.values())
     return count, list(rows[offset:offset + limit]), totals
+
+
+def _lookup_scope(code: str) -> None:
+    """Fail closed if either policy is missing or the runtime bypasses RLS."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            """SELECT set_config('vms.registration_code', %s, true),
+                      row_security_active('tenant_app_companyapplication'),
+                      row_security_active('tenant_app_tenant'),
+                      (SELECT count(*) = 2 FROM pg_policy
+                       WHERE polname = 'registration_code_lookup'
+                         AND polrelid IN ('tenant_app_companyapplication'::regclass,
+                                          'tenant_app_tenant'::regclass))""",
+            [code],
+        )
+        if not all(cursor.fetchone()):
+            raise IsolationUnavailableError
+
+
+def code_reserved(code: str) -> bool:
+    """Disclose only existence, using the normalization from both unique indexes."""
+    try:
+        with transaction.atomic(durable=True):
+            _lookup_scope(code)
+            return any(
+                model.objects.alias(normalized=Lower(Trim("code"))).filter(normalized=code).exists()
+                for model in (CompanyApplication, Tenant)
+            )
+    except DatabaseError as exc:
+        raise IsolationUnavailableError from exc
+
+
+def pending_receipt(code: str, email: str) -> CompanyApplication | None:
+    """Only the stored, matching administrator can receive a replacement link."""
+    try:
+        with transaction.atomic(durable=True):
+            _lookup_scope(code)
+            return CompanyApplication.objects.alias(normalized=Lower(Trim("code"))).filter(
+                normalized=code, tenant_id=None, admin_email=email,
+            ).only("id", "code", "admin_email").first()
+    except DatabaseError as exc:
+        raise IsolationUnavailableError from exc

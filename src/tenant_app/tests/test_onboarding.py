@@ -26,6 +26,7 @@ SERVICE = "src.tenant_app.services.onboarding."
 
 class OnboardingTests(SimpleTestCase):
     def setUp(self) -> None:
+        self.reserved = self.enterContext(patch("src.tenant_app.services.registration.code_reserved", return_value=False))
         self.client = APIClient()
         self.actor = User(email="actor@example.org")
         self.client.force_authenticate(self.actor)
@@ -198,7 +199,7 @@ class OnboardingTests(SimpleTestCase):
 
     def test_public_registration_requires_csrf_and_rejects_extra_fields(self) -> None:
         public = "/api/v1/tenants/registration/"
-        for path in (public, public + "verify/"):
+        for path in (public, public + "verify/", public + "check-code/", public + "resume/"):
             response = APIClient(enforce_csrf_checks=True).post(path, {}, format="json")
             self.assertEqual(response.status_code, 403)
         response = APIClient().post(public, self.fields | {"plan_valid": True}, format="json")
@@ -354,7 +355,7 @@ class OnboardingTests(SimpleTestCase):
         # Expire the cooldown without waiting or altering the proof TTL.
         with patch("time.time", return_value=time() + 65):
             self.assertEqual(send().status_code, 202)
-        with patch("src.tenant_app.services.registration.submit_verified") as submit:
+        with patch("src.tenant_app.services.registration.submit_verified", return_value=self.app) as submit:
             self.assertEqual(verify(0).status_code, 400)
             submit.assert_not_called()
             self.assertEqual(verify(1).status_code, 201)
@@ -374,7 +375,7 @@ class OnboardingTests(SimpleTestCase):
         with patch("common.mail.send_mail", side_effect=OSError):
             self.assertEqual(client.post(public, self.fields, format="json").status_code, 503)
         with (
-            patch("src.tenant_app.services.registration.submit_verified"),
+            patch("src.tenant_app.services.registration.submit_verified", return_value=self.app),
             patch("common.mail.send_mail", side_effect=OSError("private")),
             self.assertLogs("common.mail", level="WARNING") as logs,
         ):
@@ -397,3 +398,78 @@ class OnboardingTests(SimpleTestCase):
                 with self.assertRaises(IsolationUnavailableError):
                     registration.verify(**args)
                 self.assertIs(registration.verify(**args), self.app)
+
+    def test_code_check_normalizes_input_and_rejects_extra_fields(self) -> None:
+        path = "/api/v1/tenants/registration/check-code/"
+        client = APIClient()
+        result = client.post(path, {"code": "  EXAMPLE  "}, format="json")
+        self.assertEqual(result.json()["data"], {"available": True})
+        self.assertIn("no-store", result["Cache-Control"])
+        for invalid in ({"code": "a!"}, {"code": "x", "admin_email": self.actor.email}, {"code": "x" * 65}):
+            self.assertEqual(client.post(path, invalid, format="json").status_code, 400)
+        self.reserved.assert_called_once_with("example")
+
+    def test_duplicate_response_is_consistent_before_mail_and_on_insert_race(self) -> None:
+        from django.core.cache import cache
+        from django.db import IntegrityError
+        from types import SimpleNamespace
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        client = APIClient()
+        path = "/api/v1/tenants/registration/"
+        self.reserved.return_value = True
+        responses = [
+            client.post(path+"check-code/", {"code": "EXAMPLE"}, format="json"),
+            client.post(path, self.fields, format="json"),
+        ]
+        self.assertEqual(len(mail.outbox), 0)
+        self.reserved.return_value = False
+        self.assertEqual(client.post(path, self.fields, format="json").status_code, 202)
+
+        def conflict(*args):
+            error = Exception()
+            error.diag = SimpleNamespace(constraint_name="application_code_unique")
+            raise IntegrityError from error
+
+        with (
+            patch(SERVICE+"transaction.atomic", return_value=nullcontext()),
+            patch(SERVICE+"reserve_applicant", side_effect=conflict),
+        ):
+            responses.append(client.post(path+"verify/", {
+                "application": self.fields, "verification_code": mail.outbox[0].body.split()[1],
+            }, format="json"))
+        for response in responses:
+            self.assertEqual(response.status_code, 409)
+            body = response.json()
+            self.assertFalse(body["success"])
+            self.assertEqual(body["data"]["code"], "company_code_taken")
+            self.assertEqual(body["data"]["errors"], {"code": [body["message"]]})
+            self.assertTrue(body["data"]["request_id"])
+            self.assertNotIn(self.actor.email, str(body))
+
+    def test_payment_resume_does_not_disclose_a_match(self) -> None:
+        from django.core.cache import cache
+        from ..services import registration
+        cache.clear()
+        self.addCleanup(cache.clear)
+        path = "/api/v1/tenants/registration/resume/"
+        client = APIClient()
+        with patch.object(registration, "pending_receipt", side_effect=[None, self.app]) as lookup:
+            for address in ("other@example.org", self.actor.email, self.actor.email):
+                response = client.post(path, {"code": "EXAMPLE", "admin_email": address}, format="json")
+                self.assertEqual(response.status_code, 202)
+                self.assertEqual(response.json()["data"], {"accepted": True})
+            lookup.assert_called_with("example", self.actor.email)
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertEqual(mail.outbox[0].to, [self.actor.email])
+
+    def test_missing_lookup_policy_fails_closed(self) -> None:
+        from ..selectors import applications
+        from ..exception import IsolationUnavailableError
+        with patch.object(applications, "connection") as db:
+            cursor = db.cursor.return_value.__enter__.return_value
+            for result in (("example", True, True, False), ("example", False, True, True)):
+                cursor.fetchone.return_value = result
+                with self.assertRaises(IsolationUnavailableError):
+                    applications._lookup_scope("example")

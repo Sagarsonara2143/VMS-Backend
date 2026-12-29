@@ -1,5 +1,7 @@
 # Paid subscription catalog
 
+A pending reservation keeps its original plan on customer retry, including reservations initiated by staff. See [Checkout retries](stripe.md#checkout-retries) before replacing a failed reservation.
+
 Use [Stripe sandbox](stripe.md) for recurring payments. Only confirmed payment provisions a workspace. No free trials are available. Plan revisions retain the older record for existing subscribers and already reserved checkouts.
 
 ## Database rollout

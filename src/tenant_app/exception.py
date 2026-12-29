@@ -13,6 +13,10 @@ class ApplicationConflict(Exception):
     """Duplicate company code, unavailable administrator or stale operation."""
 
 
+class CompanyCodeTaken(ApplicationConflict):
+    """A pending or provisioned company already owns the normalized code."""
+
+
 class ProviderAccessDenied(Exception):
     """The current account cannot manage platform applications."""
 
