@@ -1,5 +1,7 @@
 # Tenant roles and permissions
 
+The workspace shows Roles and access for `roles.view`. The protected client administrator assignment controls subscription visibility on the [dashboard](masters.md#company-dashboard). A custom organization manager receives no billing terms.
+
 All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
 
 [Database activation guide](../tenant-setup.md) — migrations prepared for review only.

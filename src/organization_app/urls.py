@@ -7,10 +7,13 @@ from .models import Branch, Department, Designation, Employee
 from .serializers.masters import (
     BranchSerializer, DepartmentSerializer, DesignationSerializer, EmployeeSerializer, GateSerializer,
 )
-from .views.masters import BranchAccessView, MasterView
+from .views.masters import BranchAccessView, DashboardView, MasterView
 
 app_name = "organization_app"
-urlpatterns = [path("branches/<uuid:pk>/access/", BranchAccessView.as_view(), name="branch-access")]
+urlpatterns = [
+    path("branches/<uuid:pk>/access/", BranchAccessView.as_view(), name="branch-access"),
+    path("dashboard/", DashboardView.as_view(), name="dashboard"),
+]
 for resource, model, serializer in (
     ("branches", Branch, BranchSerializer),
     ("departments", Department, DepartmentSerializer),

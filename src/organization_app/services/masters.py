@@ -5,10 +5,11 @@ from uuid import UUID
 
 from django.db import IntegrityError, connection
 
-from src.billing_app.selectors.plans import capacity
+from src.billing_app.selectors.plans import capacity, purchased_plan
 from src.gate_app.models import Gate
 from src.role_app.enums import Permission
 from src.role_app.exception import RoleAccessDenied, RoleTargetUnavailable
+from src.role_app.selectors.access import is_company_admin
 from src.role_app.services.access import Actor, authorized
 from src.tenant_app.exception import IsolationUnavailableError
 from src.tenant_app.selectors.tenants import active_member_id
@@ -124,3 +125,24 @@ def branch_access(actor: Actor, pk: UUID, *, email: str, grant: bool) -> None:
             changed, _ = BranchAccess.objects.filter(**match).delete()
         if changed:
             _audit(actor, "branch_access", target, "grant" if grant else "revoke", pk)
+
+
+def dashboard(actor: Actor) -> dict:
+    """Count active records without loading employee or location details."""
+    with master_scope(actor) as grants:
+        admin = Permission.ORGANIZATION in grants and is_company_admin(
+            tenant_id=actor.tenant_id, actor_id=actor.user_id,
+        )
+        resources = {
+            "branches": Branch, "departments": Department, "designations": Designation,
+            "employees": Employee, "gates": Gate,
+        }
+        return {
+            "tenant_id": actor.tenant_id,
+            "is_company_admin": admin,
+            "counts": {
+                key: scoped(model, actor, grants).filter(is_active=True).count()
+                for key, model in resources.items()
+            },
+            "subscription": purchased_plan(actor.tenant_id) if admin else None,
+        }

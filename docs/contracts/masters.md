@@ -2,7 +2,15 @@
 
 All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
 
-Task 8 adds company and branch maintenance to the signed-in company selector. Use [tenant setup](../tenant-setup.md) and [role management](roles.md) first. These development routes remain subject to the same production gate as the directory.
+The company workspace exposes organization settings through separate navigation items. Use [tenant setup](../tenant-setup.md) and [role management](roles.md) first. These development routes remain subject to the same production gate as the directory.
+
+## Company dashboard
+
+`GET /api/v1/tenants/{tenant_id}/dashboard/` uses the same authenticated actor, active membership, transaction-local row security and organization permissions as the master lists. No request body or actor parameter is needed. Responses are uncached. Expect 401 for missing credentials, 403 for missing organization grants, 404 for an inaccessible company and 503 for unavailable isolation.
+
+The response data includes the selected `tenant_id`, `is_company_admin`, `counts` and nullable `subscription`. Counts cover active branches, departments, designations, employees and gates visible in the current scope. Five count queries avoid loading employee records. Branch totals reflect assigned locations. Designations follow the master directory visibility rule.
+
+Only the protected company administrator with organization management can receive matching paid subscription terms. The service checks the order against the current validation reference. The subscription contains `status` (active or grace), `paid_through`, `valid_until` and `terms` with name, decimal price string, currency, cycle, branch_limit, employee_limit, gate_limit, monthly_visit_limit and storage_gb. Monthly visits and storage are allowances only. Missing evidence returns null. Never infer an upcoming charge from the paid-through date.
 
 ## HTTP contract
 

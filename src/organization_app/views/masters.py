@@ -9,6 +9,7 @@ from rest_framework.utils.urls import replace_query_param
 
 from src.role_app.views.access import RoleEndpoint
 from ..exception import MasterConflict
+from ..serializers.dashboard import DashboardSerializer
 from ..serializers.masters import BranchAccessSerializer, ListQuery
 from ..services import masters
 
@@ -69,3 +70,8 @@ class BranchAccessView(MasterEndpoint):
         form.is_valid(raise_exception=True)
         masters.branch_access(self.actor(request), pk, **form.validated_data)
         return Response({})
+
+
+class DashboardView(MasterEndpoint):
+    def get(self, request: Request, tenant_id: UUID) -> Response:
+        return Response(DashboardSerializer(masters.dashboard(self.actor(request))).data)

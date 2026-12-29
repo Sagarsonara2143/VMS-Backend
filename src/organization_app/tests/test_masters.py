@@ -110,3 +110,66 @@ class MasterTests(SimpleTestCase):
             output = StringIO()
             call_command("check_tenant_setup", stdout=output)
             self.assertIn("passed", output.getvalue())
+
+    def test_dashboard_requires_authorized_scope(self) -> None:
+        url = self.base + "dashboard/"
+        self.assertEqual(APIClient().get(url).status_code, 401)
+        with patch(SERVICE + "master_scope", side_effect=RoleAccessDenied):
+            self.assertEqual(self.client.get(url).status_code, 403)
+
+    def test_branch_dashboard_counts_only_scoped_rows_without_billing(self) -> None:
+        with (
+            patch(SERVICE + "master_scope", return_value=nullcontext({Permission.BRANCH})),
+            patch(SERVICE + "scoped") as scoped,
+            patch(SERVICE + "purchased_plan") as plan,
+        ):
+            scoped.return_value.filter.return_value.count.return_value = 2
+            response = self.client.get(self.base + "dashboard/")
+            data = response.json()["data"]
+            self.assertEqual(data["tenant_id"], str(self.actor.tenant_id))
+            self.assertIsNone(data["subscription"])
+            self.assertFalse(data["is_company_admin"])
+            self.assertEqual(data["counts"]["branches"], 2)
+            self.assertEqual(scoped.call_count, 5)
+            for call in scoped.call_args_list:
+                self.assertEqual(call.args[1].tenant_id, self.actor.tenant_id)
+                self.assertEqual(call.args[1].user_id, self.user.pk)
+            plan.assert_not_called()
+            self.assertIn("no-store", response["Cache-Control"])
+
+    def test_organization_management_does_not_confer_billing(self) -> None:
+        with (
+            patch(SERVICE + "master_scope", return_value=nullcontext({Permission.ORGANIZATION})),
+            patch(SERVICE + "scoped"),
+            patch(SERVICE + "is_company_admin", return_value=False),
+            patch(SERVICE + "purchased_plan") as plan,
+        ):
+            self.assertIsNone(masters.dashboard(self.actor)["subscription"])
+            plan.assert_not_called()
+
+    def test_dashboard_discloses_only_purchased_terms_to_admin(self) -> None:
+        from django.utils import timezone
+
+        terms = {
+            "name": "Standard", "price": "30.00", "currency": "USD", "cycle": "monthly",
+            "employee_limit": 10, "gate_limit": 3, "branch_limit": 2, "monthly_visit_limit": 500,
+            "storage_gb": 10,
+        }
+        with (
+            patch(SERVICE + "master_scope", return_value=nullcontext({Permission.ORGANIZATION})),
+            patch(SERVICE + "scoped") as scoped,
+            patch(SERVICE + "is_company_admin", return_value=True) as admin,
+            patch(SERVICE + "purchased_plan") as plan,
+        ):
+            scoped.return_value.filter.return_value.count.return_value = 0
+            plan.return_value = {
+                "terms": dict(terms, created_by="private"), "status": "active",
+                "valid_until": timezone.now(), "paid_through": None, "customer_id": "private",
+            }
+            response = self.client.get(self.base + "dashboard/")
+            membership = response.json()["data"]
+            self.assertTrue(membership["is_company_admin"])
+            self.assertEqual(membership["subscription"]["terms"], terms)
+            self.assertNotIn("customer_id", membership["subscription"])
+            admin.assert_called_once_with(tenant_id=self.actor.tenant_id, actor_id=self.user.pk)
+            plan.assert_called_once_with(self.actor.tenant_id)
