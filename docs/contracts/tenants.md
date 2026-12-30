@@ -1,5 +1,7 @@
 # Company selection and PostgreSQL isolation
 
+React automatically selects only a single result on the sole directory page and waits for the context check. Multiple results retain manual selection. The platform administrator route skips automatic selection. See [company dashboard](masters.md#company-dashboard).
+
 All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
 
 [Database activation guide](../tenant-setup.md) — migrations prepared for review only.

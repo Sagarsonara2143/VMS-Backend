@@ -40,6 +40,7 @@ Use `data.code` for program logic. The request ID matches X-Request-ID. Field er
 | 403 | forbidden | Respect CSRF or permission denial |
 | 404 | not_found | Treat the resource as unavailable |
 | 405, 406, 415 | method_not_allowed, not_acceptable, unsupported_media_type | Check the method, Accept and Content-Type |
+| 409 | company_code_taken | Show `data.errors.code` under Company code and keep the registration draft |
 | 409 | conflict | Review current state and unique identifiers |
 | 429 | too_many_requests | Wait before retrying and respect Retry-After |
 | 500, 503 | internal_server_error, service_unavailable or factor_unavailable | Show a safe error and retain the request reference |

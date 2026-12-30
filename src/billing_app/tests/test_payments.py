@@ -107,7 +107,7 @@ class PaymentTests(SimpleTestCase):
         for tenant, status, expected in ((None, "active", 1), (uuid4(), "active", 0), (None, "past_due", 0)):
             with (
                 patch.object(webhooks.transaction, "atomic", return_value=nullcontext()),
-                patch.object(webhooks, "_scope"),
+                patch.object(webhooks, "scope_order"),
                 patch.object(webhooks, "StripeReceipt") as receipts,
                 patch.object(webhooks, "StripeCheckout") as checkouts,
                 patch.object(webhooks, "retrieve_session", return_value=self.session),
@@ -133,6 +133,83 @@ class PaymentTests(SimpleTestCase):
             records.update_or_create.assert_not_called()
             records.filter.return_value.filter.assert_not_called()
 
+    @override_settings(STRIPE_ENABLED=True)
+    def test_customer_retry_attaches_only_the_staff_order_from_the_locked_application(self) -> None:
+        from django.utils import timezone
+        from src.tenant_app.models import CompanyApplication
+        from ..services import checkout
+
+        applicant = User(email="qa@example.org")
+        app = CompanyApplication(id=self.order.application_id, applicant=applicant, admin_email=applicant.email)
+        self.order.created_by_id = uuid4()
+        self.order.session_id = None
+        self.order.created_at = timezone.now()
+        url = "https://checkout.stripe.com/c/pay/test"
+        session = dict(self.session, url=url, status="open")
+        args = dict(payment_token="synthetic", plan_id=self.order.plan_id, request_id="test")
+        with (
+            patch.object(checkout, "pending_application", side_effect=lambda token: nullcontext(app)),
+            patch.object(checkout, "valid_plans") as plans,
+            patch.object(StripeCheckout.objects, "filter") as orders,
+            patch.object(checkout, "scope_order") as scope,
+            patch.object(checkout.stripe_gateway, "checkout_session", return_value=session) as create,
+            patch.object(checkout.stripe_gateway, "retrieve_session", return_value=session) as retrieve,
+            patch.object(self.order, "save") as save,
+        ):
+            plans.return_value.filter.return_value.exists.return_value = False
+            orders.return_value.first.return_value = self.order
+            self.assertEqual(checkout.customer_checkout(**args), url)
+            orders.assert_called_with(pk=self.order.pk, application=app, plan_id=self.order.plan_id, closed=False)
+            scope.assert_called_once_with(self.order.pk)
+            save.assert_called_once_with(update_fields=["session_id"])
+            self.assertEqual(checkout.customer_checkout(**args), url)
+            retrieve.assert_called_once_with(session["id"])
+            create.assert_called_once()
+            with self.assertRaises(BillingConflict):
+                checkout.customer_checkout(**(args | {"plan_id": uuid4()}))
+            scope.assert_called_once()
+
+    def test_signed_checkout_webhook_replay_is_acknowledged_without_second_activation(self) -> None:
+        """Exercise the installed verifier and DRF raw-body endpoint with a synthetic signing key."""
+        import hashlib
+        import hmac
+        import json
+
+        key = uuid4().hex
+        timestamp = int(time())
+        body = json.dumps({
+            "id": "evt_synthetic", "object": "event", "livemode": False,
+            "type": "checkout.session.completed",
+            "data": {"object": {"client_reference_id": str(self.order.pk)}},
+        }).encode()
+        digest = hmac.new(key.encode(), str(timestamp).encode() + b"." + body, hashlib.sha256).hexdigest()
+        with (
+            self.settings(STRIPE_ENABLED=True, STRIPE_WEBHOOK_SECRET=key),
+            patch.object(webhooks.transaction, "atomic", return_value=nullcontext()),
+            patch.object(webhooks, "scope_order"),
+            patch.object(webhooks, "StripeReceipt") as receipts,
+            patch.object(webhooks, "StripeCheckout") as checkouts,
+            patch.object(webhooks, "retrieve_session", return_value=self.session) as fetch,
+            patch.object(webhooks, "lock_payment_application", return_value=None),
+            patch.object(webhooks, "_apply") as save,
+            patch.object(webhooks, "provision_paid") as provision,
+        ):
+            orders = checkouts.objects.using.return_value
+            orders.select_related.return_value.filter.return_value.first.return_value = self.order
+            orders.select_for_update.return_value.get.return_value = self.order
+            rows = receipts.objects.using.return_value
+            rows.filter.return_value.exists.side_effect = [False, False, True]
+            for _ in range(2):
+                response = self.client.post(
+                    BASE + "webhooks/stripe/", body, content_type="application/json",
+                    HTTP_STRIPE_SIGNATURE=f"t={timestamp},v1={digest}",
+                )
+                self.assertEqual(response.status_code, 200)
+            fetch.assert_called_once()
+            save.assert_called_once()
+            provision.assert_called_once_with(self.order.application_id, self.order.pk)
+            rows.create.assert_called_once()
+
     def test_duplicate_invoice_does_not_call_stripe(self) -> None:
         event = {"id": "evt_demo", "type": "invoice.paid", "data": {"object": {
             "parent": {"subscription_details": {"metadata": {"vms_order": str(self.order.pk)}}}
@@ -140,7 +217,7 @@ class PaymentTests(SimpleTestCase):
         self.assertEqual(webhooks.order_reference(event), self.order.pk)
         with (
             patch.object(webhooks.transaction, "atomic", return_value=nullcontext()),
-            patch.object(webhooks, "_scope"),
+            patch.object(webhooks, "scope_order"),
             patch.object(webhooks, "StripeReceipt") as receipts,
             patch.object(webhooks, "StripeCheckout"),
             patch.object(webhooks, "retrieve_session") as retrieve,
@@ -172,6 +249,9 @@ class PaymentTests(SimpleTestCase):
         request = client.v1.checkout.sessions.create.call_args
         self.assertEqual(request.kwargs["options"]["idempotency_key"], "vms-checkout-" + str(self.order.pk))
         self.assertEqual(request.args[0]["mode"], "subscription")
+        self.assertNotIn("payment_method_types", request.args[0])
+        self.assertEqual(request.args[0]["allowed_payment_method_types"], ["card"])
+        self.assertEqual(request.args[0]["managed_payments"], {"enabled": False})
         self.assertEqual(request.args[0]["line_items"][0]["price_data"]["unit_amount"], 1999)
 
     def test_signature_verification_receives_raw_bytes_and_rejects_live_events(self) -> None:

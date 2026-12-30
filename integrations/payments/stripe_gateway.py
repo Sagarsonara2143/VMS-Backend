@@ -38,7 +38,10 @@ def checkout_session(*, order: str, name: str, currency: str, amount: int, inter
                 },
                 "quantity": 1,
             }],
-            "payment_method_types": ["card"],
+            # Sandbox pricing is exact. Leave the account's Managed Payments
+            # defaults untouched and use standard Checkout for this session.
+            "managed_payments": {"enabled": False},
+            "allowed_payment_method_types": ["card"],
             "success_url": origin + "/#billing/return",
             "cancel_url": origin + "/#billing/cancel",
         }, options={"idempotency_key": "vms-checkout-" + order})

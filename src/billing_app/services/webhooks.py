@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from django.db import DatabaseError, connections, transaction
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from integrations.payments.stripe_gateway import retrieve_session
@@ -14,7 +14,7 @@ from src.tenant_app.services.onboarding import lock_payment_application, provisi
 from ..constants import STRIPE_DATABASE as DB
 from ..exception import BillingUnavailable, InvalidPaymentEvent
 from ..models import PlanValidation, StripeCheckout, StripeReceipt
-from .checkout import terms
+from .checkout import scope_order, terms
 
 
 @dataclass(frozen=True)
@@ -93,16 +93,6 @@ def settlement(order: StripeCheckout, session: dict) -> State | None:
         raise BillingUnavailable from None
 
 
-def _scope(order_id: UUID) -> None:
-    with connections[DB].cursor() as cursor:
-        cursor.execute(
-            """SELECT row_security_active('billing_app_stripecheckout'),
-                      set_config('vms.stripe_order', %s, true)""", [str(order_id)],
-        )
-        if not cursor.fetchone()[0]:
-            raise BillingUnavailable
-
-
 def _apply(order: StripeCheckout, state: State | None, tenant_id: UUID | None) -> None:
     if state is None:
         order.closed = True
@@ -136,7 +126,7 @@ def reconcile(event: dict) -> None:
         orders = StripeCheckout.objects.using(DB)
         receipts = StripeReceipt.objects.using(DB)
         with transaction.atomic(using=DB):
-            _scope(order_id)
+            scope_order(order_id)
             if receipts.filter(pk=event["id"]).exists():
                 return
             order = orders.select_related("plan").filter(pk=order_id, closed=False).first()
@@ -146,7 +136,7 @@ def reconcile(event: dict) -> None:
                 raise BillingUnavailable
         snapshot = settlement(order, retrieve_session(order.session_id, expand=True))
         with transaction.atomic(using=DB):
-            _scope(order_id)
+            scope_order(order_id)
             tenant_id = lock_payment_application(order.application_id, using=DB)
             current = orders.select_for_update().get(pk=order_id)
             if current.closed or receipts.filter(pk=event["id"]).exists():

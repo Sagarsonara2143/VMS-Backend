@@ -16,10 +16,11 @@ from django.utils.crypto import salted_hmac
 from common.mail import send_notification
 from ..constants import REGISTRATION_CODE_LENGTH, REGISTRATION_COOLDOWN, REGISTRATION_TTL
 from ..exception import (
-    ApplicationConflict, InvalidRegistrationCode, RegistrationCooldown, RegistrationUnavailable,
+    ApplicationConflict, CompanyCodeTaken, InvalidRegistrationCode, RegistrationCooldown, RegistrationUnavailable,
     TenantAccessDeniedError,
 )
 from ..models import CompanyApplication
+from ..selectors.applications import code_reserved, pending_receipt
 from .onboarding import _set_scope, _transaction, lock_payment_application, submit_verified
 
 
@@ -29,7 +30,13 @@ def _key(fields: dict, code: str) -> str:
     return "registration:" + salted_hmac("company.registration", payload, algorithm="sha256").hexdigest()
 
 
+def check_code(code: str) -> None:
+    if code_reserved(code):
+        raise CompanyCodeTaken
+
+
 def request_code(fields: dict) -> None:
+    check_code(fields["code"])
     email = fields["admin_email"]
     cooldown = _key({"email": email}, "cooldown")
     deadline = time() + REGISTRATION_COOLDOWN
@@ -78,8 +85,23 @@ def verify(*, application: dict, verification_code: str, request_id: str) -> Com
         cache.delete(key)
     finally:
         cache.delete(claim)
+    _send_receipt(record)
+    return record
+
+
+def resume_payment(*, code: str, admin_email: str) -> None:
+    """Respond identically for missing, mismatched and previously completed registrations."""
+    email = admin_email.lower()
+    if not cache.add(_key({"email": email}, "resume"), True, REGISTRATION_COOLDOWN):
+        return
+    record = pending_receipt(code, email)
+    if record:
+        _send_receipt(record)
+
+
+def _send_receipt(record: CompanyApplication) -> None:
     send_notification(
-        recipient=application["admin_email"],
+        recipient=record.admin_email,
         subject="Choose a plan for your VMS company",
         heading="Your registration is saved",
         introduction=f"Company code: {record.code}. Choose a subscription to activate your company.",
@@ -90,7 +112,6 @@ def verify(*, application: dict, verification_code: str, request_id: str) -> Com
             "After payment we will email a one-time password setup link."
         ),
     )
-    return record
 
 
 def payment_application_id(token: str) -> UUID:

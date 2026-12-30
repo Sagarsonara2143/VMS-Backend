@@ -11,6 +11,17 @@ from ..validators import company_timezones
 from .tenant import TenantPageSerializer
 
 
+class CompanyCodeInput(StrictInput):
+    code = serializers.SlugField(max_length=64)
+
+    def validate_code(self, value: str) -> str:
+        return value.lower()
+
+
+class ResumeInput(CompanyCodeInput):
+    admin_email = serializers.EmailField(max_length=254)
+
+
 class ApplicationInput(serializers.ModelSerializer):
     class Meta:
         model = CompanyApplication

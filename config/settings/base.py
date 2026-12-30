@@ -111,7 +111,7 @@ def settings_for(
             "DEFAULT_THROTTLE_RATES": {
                 "anon": "10/min", "recovery": "5/min", "factor": "10/min",
                 "stripe_checkout": "10/hour", "billing_offers": "30/min", "registration_send": "5/hour",
-                "registration_verify": "10/min",
+                "registration_verify": "10/min", "registration_code": "30/min", "registration_resume": "5/hour",
             },
             "NUM_PROXIES": 0,
             "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],

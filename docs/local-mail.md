@@ -8,8 +8,8 @@ Django renders `templates/email/notification.html` and `notification.txt` via `c
 
 | Message | When it is sent | Next step |
 |---|---|---|
-| Verification | Public registration or resend | Enter the code within 10 minutes. |
-| Receipt | After verified public submission commits | Save the company code and private seven-day payment link. |
+| Verification | Registration or resend with an available company code | Enter the code within 10 minutes. |
+| Receipt | After verified public submission commits or a matching pending payment recovery request | Save the company code and private seven-day payment link. |
 | Invitation | New administrator after activation or eligible resend | Choose a password within 30 minutes. |
 | Password reset | Eligible account requests recovery | Reset within 30 minutes. |
 

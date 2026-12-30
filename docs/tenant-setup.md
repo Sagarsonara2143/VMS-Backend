@@ -1,6 +1,10 @@
 # Diagnosing a company directory 503
 
+When testing paid onboarding, verify all four [billing column grants](contracts/billing.md#database-rollout) and resume a staff-created reservation as its applicant. Keep row security enforced throughout checkout and reconciliation.
+
 For the billing schema, review [billing deployment and runtime privileges](contracts/billing.md) before migration. Paid onboarding requires the additional role grants for plan publication and paid_through. The trial directory policy requires additional SELECT access even when Stripe is disabled. The [Stripe policy](contracts/stripe.md) introduces a similar dependency. Check both with `python manage.py check_tenant_setup` after deployment.
+
+Review tenant_app.0005_registration_code_lookup before deploying the [company code check](contracts/onboarding.md). Its two policies must be present for registration and receipt recovery.
 
 A successful login and a successful readiness probe do not verify tenant tables or row-level security. The directory checks both tables under the actual database login. Missing schema, missing access or an RLS bypass fails closed with HTTP 503. A healthy account without memberships receives HTTP 200 and an empty results list.
 
