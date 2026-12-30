@@ -80,6 +80,22 @@ class OnboardingTests(SimpleTestCase):
                 self.assertEqual("admin_email" in row, provider)
                 self.assertEqual("plan_valid" in row, provider)
 
+    def test_provider_pages_use_twenty_rows_and_preserve_sort(self) -> None:
+        with (
+            patch(SERVICE + "_onboarding", return_value=nullcontext(True)),
+            patch(SERVICE + "applications", return_value=(21, [], {"active": 21})) as listing,
+        ):
+            first = self.client.get(BASE, {"sort": "name"}).json()["data"]
+            self.assertEqual(first["page_size"], 20)
+            self.assertIn("sort=name", first["next"])
+            self.assertEqual(listing.call_args.kwargs["limit"], 20)
+            self.assertEqual(listing.call_args.kwargs["sort"], "name")
+            second = self.client.get(first["next"]).json()["data"]
+            self.assertEqual(listing.call_args.kwargs["offset"], 20)
+            self.assertIsNone(second["next"])
+            self.assertIn("page=1", second["previous"])
+            self.assertEqual(self.client.get(BASE, {"sort": "invalid"}).status_code, 400)
+
     def test_status_filter_is_validated_and_preserved_in_links(self) -> None:
         with patch(SERVICE + "list_applications", return_value=(False, 100, [], None)) as listing:
             self.assertEqual(self.client.get(BASE, {"status": "other"}).status_code, 400)
@@ -161,6 +177,8 @@ class OnboardingTests(SimpleTestCase):
             patch.object(Tenant.objects, "create", return_value=tenant) as create,
             patch(SERVICE + "has_valid_plan", return_value=True),
             patch(SERVICE + "invite_or_get", return_value=self.actor) as invite,
+            patch(SERVICE + "link_trial") as trial,
+            patch(SERVICE + "link_checkout") as checkout,
             patch(SERVICE + "Membership.objects.create") as member,
             patch(SERVICE + "provision_client_admin") as grant,
             patch(SERVICE + "CompanyEvent.objects.create") as audit,
@@ -169,7 +187,7 @@ class OnboardingTests(SimpleTestCase):
             order = uuid4()
             for _ in range(2):
                 onboarding.provision_paid(self.app.pk, order)
-            for operation in (create, invite, member, grant, audit):
+            for operation in (create, invite, member, grant, audit, trial, checkout):
                 operation.assert_called_once()
             self.assertEqual(grant.call_args.kwargs["user_id"], self.actor.pk)
 

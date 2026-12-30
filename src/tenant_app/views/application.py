@@ -7,7 +7,7 @@ from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.utils.urls import replace_query_param
 
-from ..constants import PAGE_SIZE
+from ..constants import PAGE_SIZE, PROVIDER_PAGE_SIZE
 from ..enums import CompanyAction
 from ..exception import ApplicationConflict, ProviderAccessDenied
 from ..serializers.application import (
@@ -41,12 +41,16 @@ class ApplicationsView(ApplicationEndpoint):
         url = replace_query_param(request.path, "search", query.validated_data.get("search", ""))
         if "status" in query.validated_data:
             url = replace_query_param(url, "status", query.validated_data["status"])
+        if "sort" in query.validated_data:
+            url = replace_query_param(url, "sort", query.validated_data["sort"])
+        page_size = PROVIDER_PAGE_SIZE if provider else PAGE_SIZE
         serializer = ApplicationReview if provider else ApplicationSummary
         return Response({
             "can_manage": provider,
             **({"totals": totals} if provider else {}),
             "count": count,
-            "next": replace_query_param(url, "page", page + 1) if page * PAGE_SIZE < count else None,
+            "page_size": page_size,
+            "next": replace_query_param(url, "page", page + 1) if page * page_size < count else None,
             "previous": replace_query_param(url, "page", page - 1) if page > 1 else None,
             "results": serializer(rows, many=True).data,
         })

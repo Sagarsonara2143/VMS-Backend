@@ -54,3 +54,17 @@ python manage.py runserver 127.0.0.1:8000
 ```
 
 The probe suite uses SimpleTestCase and mocks the database cursor. No migration is needed for the health queries. Follow the [frontend instructions](../VMS-Frontend/README.md) and record the three [local acceptance cases](docs/contracts/health.md#local-acceptance).
+
+### Company onboarding invitations
+
+Authenticated platform providers can POST to /api/v1/tenants/invitations/ with
+name, code, and admin_email. The endpoint uses manage_companies authorization,
+validates lowercase company codes, and sends a transactional onboarding email
+through the configured Django email backend. A successful delivery returns
+202 with accepted=true. Repeated invitations to the same address have a
+60-second cooldown (429). Email delivery failure returns 503 and allows retry.
+
+An invitation does not create or activate a company, reserve its code, or bypass
+email verification. The recipient follows the registration link and enters the
+company name and code included in the email. Standard registration, verification,
+plan selection, and payment continue to apply. No migration is needed.

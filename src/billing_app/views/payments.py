@@ -84,8 +84,8 @@ class OffersView(CustomerBillingEndpoint):
     def post(self, request: Request) -> Response:
         form = PaymentAccess(data=request.data)
         form.is_valid(raise_exception=True)
-        rows, more = offers(**form.validated_data)
-        return Response({"results": PlanOutput(rows, many=True).data, "has_next": more})
+        rows, more, reserved = offers(**form.validated_data)
+        return Response({"results": PlanOutput(rows, many=True).data, "has_next": more, "reserved_plan_id": reserved})
 
 
 class CustomerCheckoutView(CustomerBillingEndpoint):

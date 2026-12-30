@@ -2,6 +2,7 @@
 
 from django.urls import path
 
+from .views.invitation import InvitationView
 from .enums import CompanyAction
 from .views.application import ApplicationsView, DecisionView
 from .views.registration import (
@@ -11,6 +12,7 @@ from .views.tenant import TenantContextView, TenantListView
 
 app_name = "tenant_app"
 urlpatterns = [
+    path("invitations/", InvitationView.as_view(), name="invite-company"),
     path("time-zones/", CompanyTimeZonesView.as_view(), name="time-zones"),
     path("registration/check-code/", CompanyCodeView.as_view(), name="check-company-code"),
     path("registration/resume/", ResumePaymentView.as_view(), name="resume-payment"),
