@@ -26,7 +26,7 @@ All resources accept name, code and optional is_active. Codes are unique within 
 | employees | branch_id, department_id, designation_id, email, mobile, is_host, status (active, leave, resigned) |
 | gates | branch_id, kind (main, material, contractor), direction (entry, exit, both) |
 
-Create a branch, department and designation before adding employees. Each department record belongs to one branch. Multiple branches can maintain separate records. Select an active department from the employee's branch. An active dependent record blocks deactivation of its parent. The employee host flag describes eligibility only and does not grant account access. Guards, QR references, bulk imports and visit-specific policies remain follow-up workflows.
+Create a branch, department and designation before adding employees. Each department record belongs to one branch. Multiple branches can maintain separate records. Select an active department from the employee's branch. An active dependent record blocks deactivation of its parent. The employee host flag describes eligibility only and does not grant account access. [Employee CSV import](employee-import.md) now creates valid rows and rejects duplicate codes without updating existing employees. Direct XLSX imports, guards, QR references and visit-specific policies remain follow-up workflows.
 
 ## Access rules
 
@@ -37,3 +37,12 @@ Create a branch, department and designation before adding employees. Each depart
 - The prepared PostgreSQL policies enforce tenant isolation. The application enforces branch scope. Verify real data isolation, inactive references, role removal, stale requests and concurrent updates with two companies and at least two branches before release.
 
 Company-wide active branch, employee and gate limits follow the [paid plan](billing.md). Creation and reactivation check capacity under the tenant write lock. A missing entitlement or exhausted limit returns a conflict.
+
+
+## Local isolation evidence
+
+The [foundation verification](../foundation-verification.md) passed five synthetic
+PostgreSQL branch tests covering restricted list/detail/write access, a second
+company, context cleanup and a cross-company branch foreign key. These use
+connection-local fixtures and frozen policy SQL. Browser acceptance and full
+verification of deployed policy expressions and write grants remain pending.

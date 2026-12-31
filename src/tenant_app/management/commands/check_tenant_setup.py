@@ -1,13 +1,24 @@
 """Read-only directory diagnostics. Never print connection details or records."""
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection
+from django.db import DatabaseError, connection
 
 
 class Command(BaseCommand):
     help = "Check directory tables, runtime RLS enforcement and policy presence."
 
     def handle(self, *args, **options):
+        try:
+            self.check_database()
+        except DatabaseError:
+            raise CommandError(
+                "Database setup could not be checked. Verify local PostgreSQL is running, "
+                "the configured host and port are reachable, and the application role can connect "
+                "and inspect the schema. No database changes were made."
+            ) from None
+
+    def check_database(self) -> None:
+        """Inspect runtime permissions without reading application records."""
         issues = []
         with connection.cursor() as cursor:
             cursor.execute("SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user")
