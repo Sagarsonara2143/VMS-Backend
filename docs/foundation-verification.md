@@ -12,9 +12,9 @@ evidence, not pilot acceptance or production approval.
 | Recorded migrations | All applied; `migrate --plan` reports no planned operations |
 | Runtime directory access and RLS check | Passed under the configured restricted application role |
 | Role, organization and gate RLS metadata | Effective RLS and required policy names present on all eleven checked tables |
-| Database-free backend contract tests | 66 passed, including employee import |
+| Database-free backend contract tests | 71 passed, including employee import |
 | Synthetic PostgreSQL foundation tests | 20 passed, including employee import |
-| Frontend type-check, lint, tests and build | Passed; 70 tests |
+| Frontend type-check, lint, tests and build | Passed; 77 tests |
 
 The frontend build still reports its existing bundle-size warning.
 

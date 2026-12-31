@@ -154,13 +154,14 @@ class BranchPolicyTests(TransactionTestCase):
 
     def test_employee_import_rejects_every_duplicate_and_invalid_row(self) -> None:
         rows = self.import_rows({"code": "duplicate"}, {"code": "DUPLICATE"},
-                                {"code": "invalid-email", "email": "bad"}, {"code": "valid"})
+                                {"code": "invalid-email", "email": "bad"}, {"code": "valid", "status": "ACTIVE"})
         with patch.object(masters, "capacity", return_value=10):
             result = masters.import_employees(self.operator, rows)
         self.assertEqual((result["total"], result["created"], result["rejected"]), (4, 1, 3))
         self.assertEqual([item["row"] for item in result["errors"]], [2, 3, 4])
         with tenant_context(actor_id=self.operator.user_id, tenant_id=self.first.pk):
             self.assertEqual(list(Employee.objects.values_list("code", flat=True)), ["valid"])
+            self.assertEqual(Employee.objects.get().status, "active")
 
     def test_employee_import_never_overwrites_existing_code_on_retry(self) -> None:
         rows = self.import_rows({"code": "original"})
@@ -228,7 +229,12 @@ class BranchPolicyTests(TransactionTestCase):
         cache.clear()
         self.addCleanup(cache.clear)
         rows = self.import_rows({"code": "accepted"}, {"code": "bad-email", "email": "invalid"})
-        csv = csv_file([[row.fields[column] for column in EMPLOYEE_IMPORT_COLUMNS] for row in rows])
+        headers = ["Full Name", "Employee Code", "Branch Code", "Department Code", "Designation Code",
+                   "Work Email", "Mobile Number", "Visitor Host", "Employment Status", "Active"]
+        csv = "\ufeffsep=;\r\n" + csv_file(
+            [[row.fields[column] for column in EMPLOYEE_IMPORT_COLUMNS] for row in rows],
+            header=headers, delimiter=";",
+        )
         client = APIClient()
         client.force_authenticate(User(pk=self.operator.user_id, email="fixture@example.org"))
         with patch.object(masters, "capacity", return_value=10):
@@ -236,7 +242,7 @@ class BranchPolicyTests(TransactionTestCase):
         self.assertEqual(response.status_code, 200)
         result = response.json()["data"]
         self.assertEqual((result["created"], result["rejected"]), (1, 1))
-        self.assertEqual(result["errors"][0]["row"], 3)
+        self.assertEqual(result["errors"][0]["row"], 4)
         self.assertIn("email", result["errors"][0]["errors"])
         with tenant_context(actor_id=self.operator.user_id, tenant_id=self.first.pk):
             self.assertEqual(list(Employee.objects.values_list("code", flat=True)), ["accepted"])

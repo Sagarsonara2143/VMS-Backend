@@ -139,6 +139,7 @@ def import_employees(actor: Actor, rows: list[EmployeeImportRow]) -> dict:
             elif code in existing:
                 fields["code"] = ["This employee code is already in use."]
             data = {key: value for key, value in row.items() if not key.endswith("_code")}
+            data["status"] = data["status"].casefold()
             for key in related:
                 target = related[key].get(row[key + "_code"].lower())
                 if target is None:
