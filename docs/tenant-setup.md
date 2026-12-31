@@ -53,3 +53,13 @@ GRANT USAGE ON SEQUENCE user_app_authenticator_id_seq, user_app_recoverycode_id_
 In psql, use `\password vms_runtime` to set the password privately. Ensure CONNECT is available on the intended development database only. Check inherited PUBLIC privileges including schema CREATE. Use the restricted POSTGRES_USER and POSTGRES_PASSWORD for the running application, keep migration credentials separate and restart Django. A role with SUPERUSER or BYPASSRLS fails the check even with FORCE ROW LEVEL SECURITY.
 
 4. Run `python manage.py check_tenant_setup` again. Confirm both an empty membership list and two-company isolation using synthetic accounts. Verify denied direct requests, cross-tenant foreign keys, transaction cleanup and PostgreSQL role privileges. Test the billing-gated onboarding service separately. A Django superuser is an application identity and must not require a PostgreSQL superuser login.
+
+## Local billing helper
+
+The optional [Bash helper](../scripts/database/setup_local_billing.sh) uses the active Python environment or `PYTHON`, Django local settings, an explicit loopback database name and an authorized schema owner. It derives the runtime role from Django. The owner password is prompted privately. Use only an isolated local database with no forwarding to other services. Review the plan first.
+
+```bash
+bash scripts/database/setup_local_billing.sh --plan LOCAL_DATABASE OWNER_ROLE
+```
+
+After separate approval, stop Django and all writers. With psql installed, replace `--plan` with `--apply` and confirm the database name. This migrates through the Stripe checkout table when pending, applies [checkout privileges](../scripts/database/grants/stripe_checkout.sql), migrates billing to its current leaf and applies [plan privileges](../scripts/database/grants/subscription_plans.sql). The runtime then checks tenant setup and catalog access. Other apps and base grants remain separate prerequisites. Failure can leave earlier stages committed. Review the current migration plan and permissions before retrying. Never run this against production.

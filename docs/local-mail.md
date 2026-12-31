@@ -85,3 +85,7 @@ Repeat the check. Open [the local inbox](http://127.0.0.1:8025/) on the same com
 5. Check expiration after ten minutes. A Django restart clears local proof state. A browser timer is informational and Django validates every submission.
 
 See the [onboarding API](contracts/onboarding.md) and [recovery contract](contracts/recovery.md) for details.
+
+## Registration and provider invitations
+
+A provider invitation points to public registration. A separate six-digit code confirms the administrator address. After payment, a separate account setup link establishes the password. Keep all three messages private. See the [invitation limits and verification flow](contracts/onboarding.md#provider-invitation).

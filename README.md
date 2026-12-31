@@ -1,6 +1,8 @@
 # VMS-Backend
 
-**Task 17 — Company workspace.** A single active membership opens automatically after server verification. Company administrators see active organization counts, purchased limits, paid or grace dates and Stripe portal access. Branch users see scoped records. Organization and role tools have separate navigation. Platform management remains separate. Deploy the read-only `GET /api/v1/tenants/{tenant_id}/dashboard/` endpoint before the frontend. No schema or package changes are required.
+**Task 17.1 — Onboarding and checkout corrections.** Invitations and registration share company validation. Provider invitations are audited and limited to 20 requests per hour per administrator and one per recipient per minute. Registration uses a six-digit code valid for ten minutes with five incorrect guesses per issue. A completed resend replaces the old code. Checkout resumes on the reserved plan and cycle. Switching cycles allows comparison only while reserved. Local billing automation now lives under `scripts/database/` in the backend.
+
+**Task 17 — Company workspace.** The company workspace uses a desktop sidebar and a mobile drawer with account controls in the footer. The header shows breadcrumbs and API status. Directory and role links follow server permissions. Company applications and Billing retain their own routes. A single active membership opens automatically after server verification. Company administrators see active organization counts, purchased limits, paid or grace dates and Stripe portal access. Branch users see scoped records. Organization and role tools have separate navigation. Platform management remains separate. Deploy the read-only `GET /api/v1/tenants/{tenant_id}/dashboard/` endpoint before the frontend. No schema or package changes are required.
 
 **Task 16 — Sandbox verification.** Reviewed the four billing column grants and published two existing monthly offers. The registration check detected a duplicate company code. The existing pending application resumed by email. Cancelling Stripe Checkout left the company pending and retrying reused the session. A signed replay test with mocked persistence confirmed a single activation call. Stripe confirmed the USD 30 monthly sandbox invoice. Three events produced one activation, one membership and one client administrator grant. Email setup and first sign-in succeeded. The return page directs the user to their inbox and sign-in. It does not report real-time settlement. A new registration using a previously unused inbox and annual billing remain unverified.
 
@@ -59,7 +61,7 @@ The probe suite uses SimpleTestCase and mocks the database cursor. No migration 
 
 Authenticated platform providers can POST to /api/v1/tenants/invitations/ with
 name, code, and admin_email. The endpoint uses manage_companies authorization,
-validates lowercase company codes, and sends a transactional onboarding email
+normalizes company codes to lowercase, and sends a transactional onboarding email
 through the configured Django email backend. A successful delivery returns
 202 with accepted=true. Repeated invitations to the same address have a
 60-second cooldown (429). Email delivery failure returns 503 and allows retry.
@@ -68,3 +70,5 @@ An invitation does not create or activate a company, reserve its code, or bypass
 email verification. The recipient follows the registration link and enters the
 company name and code included in the email. Standard registration, verification,
 plan selection, and payment continue to apply. No migration is needed.
+
+See the [invitation contract](docs/contracts/onboarding.md#provider-invitation) and [optional local billing helper](docs/tenant-setup.md#local-billing-helper). No setup script runs at application startup.

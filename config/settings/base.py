@@ -41,6 +41,16 @@ def settings_for(
     payments = payment_settings(environment, production=production, billing=billing)
     result = {
         **payments,
+        "LOGGING": {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "handlers": {"invitation_audit": {"class": "logging.StreamHandler"}},
+            "loggers": {
+                "src.tenant_app.services.invitation": {
+                    "handlers": ["invitation_audit"], "level": "INFO", "propagate": False,
+                },
+            },
+        },
         "BILLING_ENABLED": billing,
         "VMS_MFA_KEY": environment.get("VMS_MFA_KEY", ""),
         "REQUIRE_STAFF_MFA": staff_mfa == "true",
@@ -111,6 +121,7 @@ def settings_for(
             "DEFAULT_THROTTLE_RATES": {
                 "anon": "10/min", "recovery": "5/min", "factor": "10/min",
                 "stripe_checkout": "10/hour", "billing_offers": "30/min", "registration_send": "5/hour",
+                "company_invitation": "20/hour",
                 "registration_verify": "10/min", "registration_code": "30/min", "registration_resume": "5/hour",
             },
             "NUM_PROXIES": 0,
