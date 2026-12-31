@@ -73,8 +73,10 @@ class BranchPolicyTests(TransactionTestCase):
             RolePermission.objects.create(role=role, code=permission)
             Assignment.objects.create(tenant_id=actor.tenant_id, user_id=actor.user_id, role=role)
 
-        self.assigned = Branch.objects.create(tenant=self.first, code="assigned", name="Assigned", kind="office", address="Fixture")
-        self.unassigned = Branch.objects.create(tenant=self.first, code="unassigned", name="Unassigned", kind="office", address="Fixture")
+        self.assigned = Branch.objects.create(
+            tenant=self.first, code="assigned", name="Assigned", kind="office", address="Fixture")
+        self.unassigned = Branch.objects.create(
+            tenant=self.first, code="unassigned", name="Unassigned", kind="office", address="Fixture")
         self.foreign = Branch.objects.create(tenant=self.second, code="foreign", name="Foreign", kind="office", address="Fixture")
         for actor, branch in ((self.operator, self.assigned), (self.other, self.foreign)):
             BranchAccess.objects.create(tenant_id=actor.tenant_id, user_id=actor.user_id, branch=branch)

@@ -90,7 +90,7 @@ class EmployeeImportSerializer(StrictInput):
                     continue
                 if len(cells) != len(header):
                     raise serializers.ValidationError(f"CSV row {number} has {len(cells)} cells; expected {len(header)}.")
-                rows.append(EmployeeImportRow(number, dict(zip(header, (cell.strip() for cell in cells)))))
+                rows.append(EmployeeImportRow(number, dict(zip(header, (cell.strip() for cell in cells), strict=True))))
                 if len(rows) > EMPLOYEE_IMPORT_MAX_ROWS:
                     raise serializers.ValidationError(f"Import at most {EMPLOYEE_IMPORT_MAX_ROWS} employees per file.")
         except csv.Error:

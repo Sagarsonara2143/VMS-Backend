@@ -15,7 +15,7 @@ from src.user_app.models import User
 from src.user_app.services.invitations import _send, invitation_token
 
 from ..enums import CompanyAction, TenantStatus
-from ..exception import ApplicationConflict, ProviderAccessDenied
+from ..exception import ApplicationConflict
 from ..models import CompanyApplication, Tenant
 from ..permissions import can_manage_companies
 from ..services import onboarding

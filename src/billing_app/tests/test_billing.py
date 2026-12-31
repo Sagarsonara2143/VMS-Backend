@@ -2,7 +2,6 @@
 
 from datetime import timedelta
 from unittest.mock import patch
-from uuid import uuid4
 
 from django.test import SimpleTestCase, override_settings
 from django.utils import timezone

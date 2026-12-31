@@ -160,7 +160,9 @@ def import_employees(actor: Actor, rows: list[EmployeeImportRow]) -> dict:
                 except RoleTargetUnavailable:
                     fields["non_field_errors"] = ["A related record is no longer available in your scope."]
                 except MasterConflict:
-                    fields["non_field_errors"] = ["The code conflicts, a reference changed, or the employee plan limit was reached."]
+                    fields["non_field_errors"] = [
+                        "The code conflicts, a reference changed, or the employee plan limit was reached."
+                    ]
                 else:
                     created += 1
             if fields:

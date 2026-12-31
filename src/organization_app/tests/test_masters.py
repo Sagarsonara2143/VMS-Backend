@@ -40,6 +40,12 @@ class MasterTests(SimpleTestCase):
         self.assertEqual(save.call_args.args[0].tenant_id, self.actor.tenant_id)
         self.assertNotIn("tenant_id", response.json()["data"])
 
+    def test_list_applies_active_filter_only_when_supplied(self) -> None:
+        for query, expected in (("", None), ("?active=", None), ("?active=true", True), ("?active=false", False)):
+            with self.subTest(query), patch(SERVICE + "read", return_value=(0, [])) as read:
+                self.assertEqual(self.client.get(self.base + "branches/" + query).status_code, 200)
+                self.assertIs(read.call_args.args[2].get("active"), expected)
+
     def test_reject_privileged_fields_and_unknown_choice(self) -> None:
         for extra in ({"tenant_id": str(uuid4())}, {"id": str(uuid4())}, {"kind": "invalid"}):
             response = self.client.post(self.base + "branches/", self.fields | extra, format="json")
