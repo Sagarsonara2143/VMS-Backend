@@ -4,7 +4,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from math import ceil
-from secrets import token_hex
+from secrets import randbelow
 from time import time
 from uuid import UUID
 
@@ -43,7 +43,7 @@ def request_code(fields: dict) -> None:
     if not cache.add(cooldown, deadline, REGISTRATION_COOLDOWN):
         remaining = cache.get(cooldown, deadline) - time()
         raise RegistrationCooldown(max(1, ceil(remaining)))
-    code = token_hex(REGISTRATION_CODE_LENGTH // 2)
+    code = str(randbelow(10 ** REGISTRATION_CODE_LENGTH)).zfill(REGISTRATION_CODE_LENGTH)
     key = _key(fields, code)
     if not send_notification(
         recipient=email,
@@ -60,6 +60,7 @@ def request_code(fields: dict) -> None:
     # must leave the original proof usable until its own deadline.
     current = _key(fields, "current")
     previous = cache.get(current)
+    cache.set(_key(fields, "verification-attempts"), 0, REGISTRATION_TTL)
     cache.set(key, True, REGISTRATION_TTL)
     cache.set(current, key, REGISTRATION_TTL)
     if previous and previous != key:
@@ -75,6 +76,10 @@ def verify(*, application: dict, verification_code: str, request_id: str) -> Com
     """Keep the original deadline if the registration transaction rolls back."""
     key = _key(application, verification_code.lower())
     current = _key(application, "current")
+    attempts = _key(application, "verification-attempts")
+    cache.add(attempts, 0, REGISTRATION_TTL)
+    if cache.incr(attempts) > 5:
+        raise InvalidRegistrationCode
     claim = key + ":busy"
     if not cache.add(claim, True, REGISTRATION_TTL):
         raise InvalidRegistrationCode

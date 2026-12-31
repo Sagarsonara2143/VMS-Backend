@@ -71,6 +71,7 @@ class ApplicationReview(ApplicationSummary):
 
 
 class ApplicationQuery(TenantPageSerializer):
+    sort = serializers.ChoiceField(choices=("recent", "oldest", "name", "name_desc"), required=False)
     status = serializers.ChoiceField(choices=TenantStatus.choices, required=False)
     search = serializers.CharField(max_length=100, required=False, allow_blank=True)
 
@@ -82,5 +83,5 @@ class DecisionInput(StrictInput):
 class RegistrationVerification(StrictInput):
     application = ApplicationInput()
     verification_code = serializers.RegexField(
-        r"^[0-9a-fA-F]+$", min_length=REGISTRATION_CODE_LENGTH, max_length=REGISTRATION_CODE_LENGTH
+        r"^[0-9]+$", min_length=REGISTRATION_CODE_LENGTH, max_length=REGISTRATION_CODE_LENGTH
     )

@@ -14,9 +14,15 @@ from ..models import CompanyApplication, Tenant
 
 
 def applications(
-    *, actor_id: UUID, provider: bool, search: str, offset: int, limit: int, status: str = ""
+    *, actor_id: UUID, provider: bool, search: str, offset: int, limit: int, status: str = "", sort: str = "recent"
 ) -> tuple[int, list[CompanyApplication], dict[str, int] | None]:
-    rows = CompanyApplication.objects.select_related("tenant").order_by("-created_at", "id")
+    order = {
+        "recent": "-created_at",
+        "oldest": "created_at",
+        "name": Lower("name").asc(),
+        "name_desc": Lower("name").desc(),
+    }
+    rows = CompanyApplication.objects.select_related("tenant").order_by(order[sort], "id")
     if provider:
         rows = rows.annotate(plan_valid=plan_indicator())
     else:

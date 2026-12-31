@@ -14,7 +14,7 @@ from src.user_app.services.invitations import invite_or_get, reserve_applicant
 from src.role_app.services.provisioning import provision_client_admin
 from src.user_app.models import User
 
-from ..constants import PAGE_SIZE
+from ..constants import PAGE_SIZE, PROVIDER_PAGE_SIZE
 from ..enums import CompanyAction, TenantStatus
 from ..exception import (
     ApplicationConflict,
@@ -81,12 +81,13 @@ def _onboarding(actor: User, *, manage: bool = False) -> Iterator[bool]:
 
 
 def list_applications(
-    *, actor: User, request_id: str, page: int = 1, search: str = "", status: str = ""
+    *, actor: User, request_id: str, page: int = 1, search: str = "", status: str = "", sort: str = "recent"
 ) -> tuple[bool, int, list[CompanyApplication], dict[str, int] | None]:
     with _onboarding(actor) as provider:
+        page_size = PROVIDER_PAGE_SIZE if provider else PAGE_SIZE
         count, rows, totals = applications(
             actor_id=actor.pk, provider=provider, search=search, status=status,
-            offset=(page - 1) * PAGE_SIZE, limit=PAGE_SIZE,
+            offset=(page - 1) * page_size, limit=page_size, sort=sort,
         )
         if provider:
             logger.info("Provider application review actor=%s request_id=%s", actor.pk, request_id)
