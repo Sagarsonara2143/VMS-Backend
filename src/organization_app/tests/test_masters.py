@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import OperationalError
 from django.test import SimpleTestCase
 from rest_framework.test import APIClient
 
@@ -110,6 +111,16 @@ class MasterTests(SimpleTestCase):
             output = StringIO()
             call_command("check_tenant_setup", stdout=output)
             self.assertIn("passed", output.getvalue())
+
+    def test_directory_diagnostic_handles_database_failure_without_connection_details(self) -> None:
+        with patch("src.tenant_app.management.commands.check_tenant_setup.connection") as db:
+            db.cursor.side_effect = OperationalError("private connection details")
+            output = StringIO()
+            with self.assertRaises(CommandError) as error:
+                call_command("check_tenant_setup", stdout=output)
+            self.assertIn("Verify local PostgreSQL", str(error.exception))
+            self.assertNotIn("private connection details", str(error.exception))
+            self.assertNotIn("passed", output.getvalue())
 
     def test_dashboard_requires_authorized_scope(self) -> None:
         url = self.base + "dashboard/"

@@ -6,11 +6,13 @@ from rest_framework.exceptions import APIException, MethodNotAllowed
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.utils.urls import replace_query_param
+from rest_framework.throttling import ScopedRateThrottle
 
 from src.role_app.views.access import RoleEndpoint
 from ..exception import MasterConflict
 from ..serializers.dashboard import DashboardSerializer
 from ..serializers.masters import BranchAccessSerializer, ListQuery
+from ..serializers.employee_import import EmployeeImportSerializer
 from ..services import masters
 
 
@@ -75,3 +77,13 @@ class BranchAccessView(MasterEndpoint):
 class DashboardView(MasterEndpoint):
     def get(self, request: Request, tenant_id: UUID) -> Response:
         return Response(DashboardSerializer(masters.dashboard(self.actor(request))).data)
+
+
+class EmployeeImportView(MasterEndpoint):
+    throttle_classes = [ScopedRateThrottle]
+    throttle_scope = "employee_import"
+
+    def post(self, request: Request, tenant_id: UUID) -> Response:
+        form = EmployeeImportSerializer(data=request.data)
+        form.is_valid(raise_exception=True)
+        return Response(masters.import_employees(self.actor(request), form.validated_data["csv"]))

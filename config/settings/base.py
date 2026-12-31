@@ -119,6 +119,7 @@ def settings_for(
                 ["src.user_app.authentication.SessionAuthentication"] if not production else []
             ),
             "DEFAULT_THROTTLE_RATES": {
+                "employee_import": "10/hour",
                 "anon": "10/min", "recovery": "5/min", "factor": "10/min",
                 "stripe_checkout": "10/hour", "billing_offers": "30/min", "registration_send": "5/hour",
                 "company_invitation": "20/hour",
