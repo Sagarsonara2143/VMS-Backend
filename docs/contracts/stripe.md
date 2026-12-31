@@ -20,14 +20,7 @@ A webhook is optional for development. No CLI, public tunnel or endpoint signing
 
 Paid onboarding also requires the additional migrations and column grants in [billing setup](billing.md). No separate PostgreSQL user is needed. For a new installation, install the approved requirements, follow [billing setup](billing.md) and review the migration plan before deployment. Stop traffic during changes. Apply the reviewed schema through billing migration 0004 with the authorized owner. Grant checkout SELECT before applying 0005 because the tenant directory policy reads this table even without a Stripe key.
 
-```sql
-GRANT SELECT, INSERT ON billing_app_stripecheckout TO vms_runtime;
-GRANT UPDATE (session_id, closed, tenant_id, revision, customer_id, subscription_id)
-  ON billing_app_stripecheckout TO vms_runtime;
-GRANT SELECT, INSERT ON billing_app_stripereceipt TO vms_runtime;
-GRANT INSERT, UPDATE (plan_reference, validated_at, valid_until, revoked_at)
-  ON billing_app_planvalidation TO vms_runtime;
-```
+Use the [reviewed stripe checkout grants](../../scripts/database/grants/stripe_checkout.sql) with psql variable `runtime_role` set to the restricted application login. See the [optional local setup helper](../tenant-setup.md#local-billing-helper).
 
 Apply the reviewed billing migration 0005, follow the paid onboarding rollout and check `python manage.py check_tenant_setup` under the runtime account. Keep this login restricted, without ownership or BYPASSRLS. Sharing a database account means the local web process can also write payment evidence. Only trusted server reconciliation should use those grants. Reassess privilege separation before production. Rolling back the tables deletes local payment history without canceling subscriptions.
 

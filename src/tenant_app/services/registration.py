@@ -14,7 +14,7 @@ from django.core.cache import cache
 from django.utils.crypto import salted_hmac
 
 from common.mail import send_notification
-from ..constants import REGISTRATION_CODE_LENGTH, REGISTRATION_COOLDOWN, REGISTRATION_TTL
+from ..constants import REGISTRATION_CODE_LENGTH, REGISTRATION_COOLDOWN, REGISTRATION_MAX_FAILURES, REGISTRATION_TTL
 from ..exception import (
     ApplicationConflict, CompanyCodeTaken, InvalidRegistrationCode, RegistrationCooldown, RegistrationUnavailable,
     TenantAccessDeniedError,
@@ -43,8 +43,13 @@ def request_code(fields: dict) -> None:
     if not cache.add(cooldown, deadline, REGISTRATION_COOLDOWN):
         remaining = cache.get(cooldown, deadline) - time()
         raise RegistrationCooldown(max(1, ceil(remaining)))
-    code = str(randbelow(10 ** REGISTRATION_CODE_LENGTH)).zfill(REGISTRATION_CODE_LENGTH)
-    key = _key(fields, code)
+    current = _key(fields, "current")
+    previous = cache.get(current)
+    while True:
+        code = str(randbelow(10 ** REGISTRATION_CODE_LENGTH)).zfill(REGISTRATION_CODE_LENGTH)
+        key = _key(fields, code)
+        if key != previous:
+            break
     if not send_notification(
         recipient=email,
         subject="Verify your VMS company application",
@@ -58,12 +63,9 @@ def request_code(fields: dict) -> None:
 
     # Publish the replacement only after SMTP accepts it. A failed resend
     # must leave the original proof usable until its own deadline.
-    current = _key(fields, "current")
-    previous = cache.get(current)
-    cache.set(_key(fields, "verification-attempts"), 0, REGISTRATION_TTL)
-    cache.set(key, True, REGISTRATION_TTL)
+    cache.set(key, 0, REGISTRATION_TTL)
     cache.set(current, key, REGISTRATION_TTL)
-    if previous and previous != key:
+    if previous:
         cache.delete(previous)
     cache.set(cooldown, time() + REGISTRATION_COOLDOWN, REGISTRATION_COOLDOWN)
 
@@ -74,17 +76,24 @@ def payment_token(record: CompanyApplication) -> str:
 
 def verify(*, application: dict, verification_code: str, request_id: str) -> CompanyApplication:
     """Keep the original deadline if the registration transaction rolls back."""
-    key = _key(application, verification_code.lower())
+    key = _key(application, verification_code)
     current = _key(application, "current")
-    attempts = _key(application, "verification-attempts")
-    cache.add(attempts, 0, REGISTRATION_TTL)
-    if cache.incr(attempts) > 5:
-        raise InvalidRegistrationCode
-    claim = key + ":busy"
+    # Serialize guesses against the issued challenge, not the guessed digits.
+    claim = current + ":busy"
     if not cache.add(claim, True, REGISTRATION_TTL):
         raise InvalidRegistrationCode
     try:
-        if cache.get(current) != key or not cache.get(key):
+        issued = cache.get(current)
+        if not issued or cache.get(issued) is None:
+            raise InvalidRegistrationCode
+        if issued != key:
+            try:
+                failures = cache.incr(issued)
+            except ValueError:
+                # Challenge expired between lookup and increment.
+                raise InvalidRegistrationCode from None
+            if failures >= REGISTRATION_MAX_FAILURES:
+                cache.delete(issued)
             raise InvalidRegistrationCode
         record = submit_verified(fields=application, request_id=request_id)
         cache.delete(key)

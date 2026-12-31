@@ -491,3 +491,62 @@ class OnboardingTests(SimpleTestCase):
                 cursor.fetchone.return_value = result
                 with self.assertRaises(IsolationUnavailableError):
                     applications._lookup_scope("example")
+
+    def test_otp_failure_budget_is_per_issued_code(self) -> None:
+        from django.core.cache import cache
+        from ..exception import InvalidRegistrationCode, IsolationUnavailableError
+        from ..services import registration
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+        def verify(code):
+            return registration.verify(application=self.fields, verification_code=code, request_id="test")
+
+        with (
+            patch.object(registration, "send_notification") as send,
+            patch.object(registration, "REGISTRATION_COOLDOWN", 0),
+            patch.object(registration, "randbelow", side_effect=[42, 42, 43]),
+            patch.object(registration, "submit_verified", side_effect=[IsolationUnavailableError, self.app]),
+        ):
+            registration.request_code(self.fields)
+            self.assertEqual(send.call_args.kwargs["code"], "000042")
+            for code in ["123456"] * 5 + ["000042"]:
+                with self.assertRaises(InvalidRegistrationCode):
+                    verify(code)
+            registration.request_code(self.fields)
+            self.assertEqual(send.call_args.kwargs["code"], "000043")
+            for _ in range(4):
+                with self.assertRaises(InvalidRegistrationCode):
+                    verify("000042")
+            with self.assertRaises(IsolationUnavailableError):
+                verify("000043")
+            self.assertIs(verify("000043"), self.app)
+
+    def test_otp_expired_during_increment_is_invalid(self) -> None:
+        from django.core.cache import cache
+        from ..exception import InvalidRegistrationCode
+        from ..services import registration
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        with (
+            patch.object(registration, "send_notification"),
+            patch.object(registration, "randbelow", return_value=42),
+            patch.object(cache, "incr", side_effect=ValueError),
+        ):
+            registration.request_code(self.fields)
+            with self.assertRaises(InvalidRegistrationCode):
+                registration.verify(application=self.fields, verification_code="123456", request_id="test")
+
+    def test_registration_code_requires_six_ascii_digits(self) -> None:
+        from ..serializers.application import RegistrationVerification
+
+        def form(value):
+            return RegistrationVerification(data={"application": self.fields, "verification_code": value})
+
+        self.assertTrue(form("000042").is_valid())
+        for value in (123456, "12345", "0000000", "12345a", "abcdef123456", " 123456", "１２３４５６"):
+            serializer = form(value)
+            self.assertFalse(serializer.is_valid())
+            self.assertIn("verification_code", serializer.errors)

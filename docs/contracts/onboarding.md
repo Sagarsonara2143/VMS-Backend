@@ -1,14 +1,20 @@
 # Company onboarding and initial access
 
-After cancelling hosted Checkout, reopen the private payment link and select the reserved plan again. Use Resume payment if the link expired. Cancellation alone grants no membership.
+After cancelling hosted Checkout, reopen the private payment link and resume the automatically selected plan and billing cycle. Use Resume payment if the link expired. Cancellation alone grants no membership.
 
 All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
 
 [Database setup](../tenant-setup.md) covers application permissions and RLS. Review the [paid onboarding migrations and runtime grants](billing.md) before release.
 
+## Provider invitation
+
+POST `/api/v1/tenants/invitations/` requires an active staff superuser or staff with explicit `manage_companies`. Send only `name`, `code` and `admin_email`. Registration and invitation normalize company whitespace and lowercase the slug and email. Company names must contain 2–200 characters. Codes accept 1–64 ASCII letters, digits, underscores and hyphens. Invalid or extra fields and already reserved codes return 400.
+
+HTTP 202 with `data.accepted=true` means the mail backend accepted the message. The public registration link grants no access and reserves no code. The default actor throttle allows 20 requests per hour. Recipient cooldown is 60 seconds across administrators. HTTP 429 carries Retry-After. HTTP 503 on delivery failure releases the recipient cooldown. The service logs the outcome with actor and request IDs and excludes the address and company details. Collect these logs centrally in deployed environments.
+
 ## Public registration
 
-Open [Register your company](http://localhost:5173/#register) while signed out. Configure [Gmail SMTP, private console preview or a local mail catcher](../local-mail.md) before testing. Use only controlled inboxes with Gmail. Restart Vite if the login page is stale. All public registration POSTs use JSON and the CSRF cookie and header from GET `/api/v1/auth/csrf/`. Neither requires a session. Responses are uncached.
+Open [Register your company](http://localhost:5173/register) while signed out. Configure [Gmail SMTP, private console preview or a local mail catcher](../local-mail.md) before testing. Use only controlled inboxes with Gmail. Restart Vite if the login page is stale. All public registration POSTs use JSON and the CSRF cookie and header from GET `/api/v1/auth/csrf/`. Neither requires a session. Responses are uncached.
 
 Company and Location collect details in the browser. Previous step preserves the form while the page stays open. Reloading clears the draft. React checks a valid company code after a 450 ms typing pause and on Continue. A pending response for an older value cannot overwrite a newer edit.
 
@@ -18,13 +24,13 @@ Apply the reviewed `tenant_app.0005_registration_code_lookup` migration before e
 
 The check, email request and final database uniqueness conflict return HTTP 409 with `data.code = company_code_taken` and `data.errors.code`. A known duplicate stops before email dispatch. A conflict during verification returns the customer to the Company step. The database constraints remain authoritative for concurrent requests.
 
-1. POST the same required company fields listed below to `/api/v1/tenants/registration/`. The 202 data object is `{"accepted": true, "expires_in": 600, "resend_after": 60}`. Both durations are seconds. The initial administrator receives a 12-character hexadecimal code valid for 10 minutes. No database writes or account lookup occur in this step.
-2. POST `application` containing the same fields and `verification_code` to `/api/v1/tenants/registration/verify/`. The 201 data object includes `status: pending_payment` and a signed `payment_token`. A verified address reserves an identity with an unusable password. Re-verifying the same pending email and company code reopens the saved application without overwriting details. Existing credentialed users, staff and attempts to add another company are rejected. No session or company membership is granted at this stage.
+1. POST the same required company fields listed below to `/api/v1/tenants/registration/`. The 202 data object is `{"accepted": true, "expires_in": 600, "resend_after": 60}`. Both durations are seconds. The initial administrator receives a six-digit numeric code valid for 10 minutes. No database writes or account lookup occur in this step.
+2. POST `application` containing the same fields and `verification_code` as a six-character ASCII digit string including leading zeroes to `/api/v1/tenants/registration/verify/`. The 201 data object includes `status: pending_payment` and a signed `payment_token`. A verified address reserves an identity with an unusable password. Re-verifying the same pending email and company code reopens the saved application without overwriting details. Existing credentialed users, staff and attempts to add another company are rejected. No session or company membership is granted at this stage.
 3. React sends the token to the [offers and checkout endpoints](billing.md). The receipt includes a seven-day link in the URL fragment. The browser removes the fragment and keeps the token in memory. Treat it as private. A cancelled payment leaves registration pending. For a duplicate, **Resume payment** posts `code` and `admin_email` to `/api/v1/tenants/registration/resume/`. A valid request returns 202 with `data.accepted = true` whether or not a pending record matches. Only the stored matching administrator receives a new link. The limits are five requests per IP per hour and one per address per minute.
 
 Use **Resend code** to repeat the verification email POST with identical normalized fields. After the mail backend accepts a resend, the new proof replaces the previous proof for those details. Delivery failure preserves the old unexpired proof. HTTP 429 includes Retry-After in seconds. The address cooldown and per-IP limit both apply. No code is returned by the API.
 
-The cache holds a keyed digest of normalized inputs and the code, never the raw application or code. An atomic cache claim serializes submissions. The proof is removed after the registration transaction commits. An invalid, changed, expired or reused proof returns 400. A conflicting company code or ineligible administrator returns 409. After a database rollback the same unexpired proof can be retried. Mail or isolation failure returns 503. Development allows five send requests per IP per hour, one per address per minute and ten verification attempts per IP per minute. Excess requests return 429.
+The cache holds a keyed digest of normalized inputs and the code, never the raw application or code. An atomic cache claim serializes submissions for each normalized draft. Five incorrect six-digit guesses invalidate the issued code. Malformed input, missing proofs, concurrent claims and transaction failures consume no guesses. A successful resend starts a new budget. The separate IP throttle counts requests regardless of outcome. The proof is removed after the registration transaction commits. An invalid, changed, expired or reused proof returns 400. A conflicting company code or ineligible administrator returns 409. After a database rollback the same unexpired proof can be retried. Mail or isolation failure returns 503. Development allows five send requests per IP per hour, one per address per minute and ten verification attempts per IP per minute. Excess requests return 429.
 
 Use a single Django development process. Its local memory cache loses codes on restart. Before enabling production, validate a shared cache with atomic consumption, distributed abuse protection, email delivery and retention for pending applications. Test concurrent verification, rollback on conflict, existing account preservation and isolation with PostgreSQL. The production route remains disabled.
 
@@ -44,7 +50,7 @@ Use the access JWT under `/api/v1/tenants/applications/`. Responses are uncached
 
 | Method and relative path | Behavior |
 |---|---|
-| GET root | Company name or code search via search and page. Returns can_manage, count, next, previous and results. Applicants see their own summaries. Providers see review details and plan_valid. |
+| GET root | Company name or code search via search and page. Sort by recent (default), oldest, name or name_desc. Returns can_manage, count, page_size, next, previous and results. Provider pages contain up to 20 rows and applicant pages up to 25. Applicants see their own summaries. Providers see review details and plan_valid. |
 | POST {id}/suspend/ | Suspend an active company. Repeating the operation leaves it suspended. |
 | POST {id}/reactivate/ | Recheck billing and restore a suspended company. |
 

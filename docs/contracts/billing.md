@@ -14,13 +14,7 @@ Review `python manage.py migrate --plan` under an authorized schema owner. Never
 2. Review `tenant_app.0004_paid_onboarding`, `billing_app.0006_paid_onboarding` and `billing_app.0007_customer_checkout`. They enforce uniqueness, add plan terms and paid-through dates, scope applicant order access and block new trial inserts. Existing plans default to private, with 100 employees, five gates, 10 GB and three grace days. Review before publication. Existing payment evidence retains its deadline until verified renewal.
 3. After separate migration approval, apply the reviewed graph and grant the following as owner, in addition to the base Stripe grants.
 
-```sql
-GRANT SELECT, INSERT ON billing_app_plan TO vms_runtime;
-GRANT UPDATE (is_visible, is_available, featured) ON billing_app_plan TO vms_runtime;
-GRANT SELECT ON billing_app_trialsubscription TO vms_runtime;
-GRANT UPDATE (tenant_id) ON billing_app_trialsubscription TO vms_runtime;
-GRANT UPDATE (paid_through) ON billing_app_planvalidation TO vms_runtime;
-```
+Use the [reviewed subscription plans grants](../../scripts/database/grants/subscription_plans.sql) with psql variable `runtime_role` set to the restricted application login. See the [optional local setup helper](../tenant-setup.md#local-billing-helper).
 
 4. Restart Django with the restricted login. Run `python manage.py check_tenant_setup` and verify both customer and platform permissions. Publish at least one paid plan through Plans and pricing. Stop checkout before any rollback. Preserve pricing and event history. Reversing these migrations removes constraints, scope policies, grace dates and limits without cancelling any Stripe charges.
 
@@ -34,7 +28,7 @@ All responses use the [shared envelope](responses.md). Active staff superusers h
 | POST plans/ | Create immutable terms |
 | POST plans/{id}/ | Replace an available offer with a new code in one transaction |
 | PATCH plans/{id}/ | Change only is_visible, is_available and featured |
-| POST offers/ | Send payment_token and optional page. Lists published available offers or the reserved order’s plan |
+| POST offers/ | Send payment_token and optional page. Lists eligible offers plus any reserved plan. The nullable reserved_plan_id identifies the only payable plan when set. The UI selects its billing cycle and keeps other plans available for comparison |
 | POST checkout/ | Send payment_token and plan_id. Returns the hosted Stripe URL |
 | POST checkout/{application_id}/ | Staff-assisted Checkout with plan_id |
 | GET subscriptions/{application_id}/ | Staff subscription status, paid_through and access deadline ends_at. Trial POST is retired |

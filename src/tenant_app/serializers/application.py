@@ -21,8 +21,20 @@ class CompanyCodeInput(StrictInput):
 class ResumeInput(CompanyCodeInput):
     admin_email = serializers.EmailField(max_length=254)
 
+    def validate_admin_email(self, value: str) -> str:
+        return value.lower()
 
-class ApplicationInput(serializers.ModelSerializer):
+
+class CompanyIdentityInput(ResumeInput):
+    name = serializers.CharField(min_length=2, max_length=200)
+
+    def validate_name(self, value: str) -> str:
+        if any(ord(character) < 32 for character in value):
+            raise serializers.ValidationError("Company name contains unsupported characters.")
+        return " ".join(value.split())
+
+
+class ApplicationInput(CompanyIdentityInput, serializers.ModelSerializer):
     class Meta:
         model = CompanyApplication
         fields = (
@@ -32,22 +44,10 @@ class ApplicationInput(serializers.ModelSerializer):
         )
         validators = []
 
-    def validate_code(self, value: str) -> str:
-        return value.lower()
-
     def validate_timezone(self, value: str) -> str:
         if value not in company_timezones():
             raise serializers.ValidationError("Select a supported company time zone.")
         return value
-
-    def validate_admin_email(self, value: str) -> str:
-        return value.lower()
-
-    def to_internal_value(self, data: object) -> dict:
-        attrs = super().to_internal_value(data)
-        if set(data) - set(self.fields):
-            raise serializers.ValidationError({"non_field_errors": ["Unsupported application fields."]})
-        return attrs
 
 
 class ApplicationSummary(serializers.ModelSerializer):
@@ -80,8 +80,16 @@ class DecisionInput(StrictInput):
     reason = serializers.CharField(max_length=300)
 
 
+class VerificationCodeField(serializers.CharField):
+    """Preserve leading zeroes and reject JSON numbers and non-ASCII digits."""
+
+    def to_internal_value(self, data: object) -> str:
+        if not (isinstance(data, str) and len(data) == REGISTRATION_CODE_LENGTH
+                and data.isascii() and data.isdigit()):
+            raise serializers.ValidationError(f"Enter the {REGISTRATION_CODE_LENGTH}-digit verification code.")
+        return data
+
+
 class RegistrationVerification(StrictInput):
     application = ApplicationInput()
-    verification_code = serializers.RegexField(
-        r"^[0-9]+$", min_length=REGISTRATION_CODE_LENGTH, max_length=REGISTRATION_CODE_LENGTH
-    )
+    verification_code = VerificationCodeField(trim_whitespace=False)
