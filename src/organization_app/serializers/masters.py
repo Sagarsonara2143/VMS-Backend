@@ -1,6 +1,7 @@
 """Explicit identifiers avoid unrestricted relation queries during validation."""
 
 from rest_framework import serializers
+from rest_framework.fields import empty
 
 from common.serializers import StrictInput
 
@@ -52,8 +53,14 @@ class BranchAccessSerializer(StrictInput):
     grant = serializers.BooleanField()
 
 
+class OptionalFlag(serializers.BooleanField):
+    """DRF reads a boolean missing from a query string as False. Treat it as not supplied."""
+
+    default_empty_html = empty
+
+
 class ListQuery(serializers.Serializer):
     page = serializers.IntegerField(min_value=1, max_value=100000, default=1)
     search = serializers.CharField(max_length=100, allow_blank=True, default="")
     branch_id = serializers.UUIDField(required=False)
-    active = serializers.BooleanField(required=False)
+    active = OptionalFlag(required=False)

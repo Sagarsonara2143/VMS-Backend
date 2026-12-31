@@ -16,6 +16,7 @@ from ..exception import BillingConflict, BillingUnavailable, InvalidPaymentEvent
 from ..models import Plan, StripeCheckout
 from ..services import webhooks
 from ..services.checkout import terms
+from .samples import paid_session
 
 BASE = "/api/v1/billing/"
 
@@ -27,27 +28,7 @@ class PaymentTests(SimpleTestCase):
             application_id=uuid4(), session_id="cs_test_synthetic",
             plan=Plan(price=Decimal("19.99"), currency="USD", cycle="monthly")
         )
-        now = int(time())
-        self.session = {
-            "id": self.order.session_id, "livemode": False, "mode": "subscription",
-            "client_reference_id": str(self.order.pk), "status": "complete", "customer": "cus_demo",
-            "subscription": {
-                "metadata": {"vms_order": str(self.order.pk)}, "id": "sub_demo",
-                "customer": "cus_demo", "status": "active",
-                "items": {"has_more": False, "data": [{
-                    "current_period_start": now - 100, "current_period_end": now + 100,
-                    "quantity": 1, "price": {"currency": "usd", "unit_amount": 1999,
-                    "recurring": {"interval": "month", "interval_count": 1}},
-                }]},
-                "latest_invoice": {
-                    "customer": "cus_demo", "amount_paid": 1999, "amount_due": 1999,
-                    "currency": "usd", "status": "paid", "payments": {"data": [{
-                        "status": "paid", "amount_paid": 1999,
-                        "payment": {"type": "payment_intent", "payment_intent": "pi_demo"},
-                    }]},
-                },
-            },
-        }
+        self.session = paid_session(self.order)
 
     def test_price_and_period_come_from_plan(self) -> None:
         self.assertEqual(terms(self.order.plan)["amount"], 1999)

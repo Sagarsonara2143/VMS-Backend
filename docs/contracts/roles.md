@@ -4,7 +4,7 @@ The workspace shows Roles and access for `roles.view`. The protected client admi
 
 All JSON responses use the [shared response contract](responses.md). Success fields below are inside `data`.
 
-[Database activation guide](../tenant-setup.md) — migrations prepared for review only.
+[Database setup guide](../tenant-setup.md). The local development database is migrated. Other environments need the same steps.
 
 After [company selection](tenants.md), use the current Bearer access token with the following routes under `/api/v1/tenants/{tenant_id}/`. All responses are uncached. The actor comes from the authenticated session. Each operation requires current membership in the active company, including for Django superusers.
 
@@ -30,7 +30,7 @@ Expect 400 for invalid input, 401 for expired credentials, 403 for denied action
 
 ## Activation and verification
 
-- Review the prepared Django migrations for Role, RolePermission, Assignment and RoleEvent. Include the [policy and composite foreign key definitions](../../src/role_app/rls.py) after the tenant schema and directory policies. Model generation alone does not install these protections.
+- For a new environment, review the Django migrations for Role, RolePermission, Assignment and RoleEvent. Include the [policy and composite foreign key definitions](../../src/role_app/rls.py) after the tenant schema and directory policies. Model generation alone does not install these protections.
 - The runtime role must not bypass RLS. Limit role and grant tables to SELECT and INSERT, assignments to SELECT, INSERT and DELETE, and role events to INSERT. Do not grant schema ownership or policy management rights. The assignment target policy permits active member lookup in the selected company for role assigners. The application accepts only exact email lookups.
 - Changes use the tenant transaction and a tenant-specific advisory lock. Role creation and changed assignments insert audit records with actor, tenant, role, target where applicable, timestamp, action and request ID. Repeated unchanged assignments do not append duplicate events. Verify audit write failures roll back mutations.
-- Before activation use a restricted PostgreSQL test role, two tenants, distinct user identities, an inactive member and an external member. Verify role lookup, forged IDs, denied direct calls, actual composite key enforcement, concurrent changes, scope cleanup and revocation. Verify the browser drops previous results during switches. Live verification remains pending.
+- The [isolation tests](../testing/README.md#tenant-isolation-tests) cover two companies, foreign IDs and composite keys. Before release, also use a restricted PostgreSQL test role, two tenants, distinct user identities, an inactive member and an external member. Verify role lookup, forged IDs, denied direct calls, actual composite key enforcement, concurrent changes, scope cleanup and revocation. Verify the browser drops previous results during switches. Role revocation, concurrent changes and the browser check remain unverified.

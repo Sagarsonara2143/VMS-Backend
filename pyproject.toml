@@ -2,3 +2,22 @@
 name = "vms-backend"
 version = "0.1.0"
 requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+testpaths = ["config", "src"]
+addopts = "--strict-markers"
+markers = ["postgres: needs an isolated PostgreSQL server (added automatically by conftest.py)"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+extend-exclude = ["venv", "migrations"]
+
+[tool.ruff.lint]
+# Errors, unused code, likely bugs, outdated syntax and security checks.
+select = ["E", "F", "W", "B", "UP", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/*" = ["S101", "S105", "S106"]
+"config/test_*.py" = ["S101", "S105", "S106"]

@@ -19,13 +19,35 @@ python manage.py migrate --plan
 python manage.py check_tenant_setup
 ```
 
-Run the last check under the **application** database role. It checks directory table presence, SELECT privileges, policy names and effective RLS. It does not certify all policies or test isolation. The earlier user migrations are unchanged.
+Run the last check under the **application** database role. It checks directory table presence, SELECT privileges, policy names and effective RLS. It does not certify all policies or test isolation. The [isolation tests](testing/README.md#tenant-isolation-tests) do that.
 
-## Pending database work
+## Set up a database
 
-1. Review all five new initial migrations and the four policy migrations. The directory policies are in tenant_app 0002, the role policies in role_app 0002, the onboarding policies in tenant_app 0003 and the organization and gate policies in organization_app 0002. Review dependencies, reverse SQL and grants together.
-2. After separate approval, use the schema owner in an isolated development database to apply the reviewed graph with `python manage.py migrate`. Do not fake migrations. Keep application traffic stopped during schema and grant changes. Never grant the application schema ownership.
-3. After separate approval, create a dedicated restricted login for the application. The following is a review example for a dedicated local database with the default public schema. Verify actual schema names and existing privileges first. Use a secure interactive password prompt or secret manager. Do not put passwords in SQL, shell history or documentation.
+**Local status:** the development database was migrated and granted on 2026-12-31, and `check_tenant_setup` passes. Follow these steps for a new database, and again when a migration adds tables or grants.
+
+Two logins are needed. Never use one for both.
+
+| Login | Used for |
+|---|---|
+| Schema owner, for example `postgres` locally | `migrate` and grants only |
+| Restricted application role | `runserver` and `check_tenant_setup`. The only one stored in `.env` |
+
+`permission denied for table django_migrations` from any other command means the grants below are missing.
+
+`permission denied for schema public` during `migrate` means the application role was used. Do not grant it CREATE or ownership. Switch to the owner for one PowerShell session instead:
+
+```powershell
+$s = Read-Host "Owner password" -AsSecureString
+$env:POSTGRES_USER = "postgres"
+$env:POSTGRES_PASSWORD = (New-Object PSCredential 'x',$s).GetNetworkCredential().Password
+python manage.py migrate --plan
+python manage.py migrate
+Remove-Item Env:POSTGRES_USER, Env:POSTGRES_PASSWORD
+```
+
+1. Review the initial migrations and the policy migrations. The directory policies are in tenant_app 0002, the role policies in role_app 0002, the onboarding policies in tenant_app 0003 and the organization and gate policies in organization_app 0002. Review dependencies, reverse SQL and grants together.
+2. After approval, apply the reviewed graph as the schema owner, as shown above. Do not fake migrations. Keep application traffic stopped during schema and grant changes. Never grant the application schema ownership.
+3. After approval, create a dedicated restricted login for the application. The example is for a dedicated local database with the default public schema. Replace `vms_runtime` with your application role, and skip `CREATE ROLE` if it exists. Verify actual schema names and existing privileges first. Use a secure interactive password prompt or secret manager. Do not put passwords in SQL, shell history or documentation.
 
 ```sql
 CREATE ROLE vms_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
@@ -51,6 +73,8 @@ GRANT USAGE ON SEQUENCE user_app_authenticator_id_seq, user_app_recoverycode_id_
 ```
 
 In psql, use `\password vms_runtime` to set the password privately. Ensure CONNECT is available on the intended development database only. Check inherited PUBLIC privileges including schema CREATE. Use the restricted POSTGRES_USER and POSTGRES_PASSWORD for the running application, keep migration credentials separate and restart Django. A role with SUPERUSER or BYPASSRLS fails the check even with FORCE ROW LEVEL SECURITY.
+
+Also apply the [checkout](../scripts/database/grants/stripe_checkout.sql) and [plan](../scripts/database/grants/subscription_plans.sql) grants, or the check fails.
 
 4. Run `python manage.py check_tenant_setup` again. Confirm both an empty membership list and two-company isolation using synthetic accounts. Verify denied direct requests, cross-tenant foreign keys, transaction cleanup and PostgreSQL role privileges. Test the billing-gated onboarding service separately. A Django superuser is an application identity and must not require a PostgreSQL superuser login.
 

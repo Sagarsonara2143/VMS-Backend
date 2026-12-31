@@ -41,7 +41,9 @@ class SessionTests(TestCase):
 
     def test_rotation_and_replay_revoke_session(self) -> None:
         access = self.login()
-        self.assertEqual(self.profile(access).json()["data"], {"email": self.user.email})
+        self.assertEqual(self.profile(access).json()["data"], {
+            "email": self.user.email, "can_manage_companies": False, "can_manage_billing": False,
+        })
         old = self.client.cookies[REFRESH_COOKIE].value
         response = self.post("refresh")
         self.assertEqual(response.status_code, 200)

@@ -14,7 +14,7 @@ Only the protected company administrator with organization management can receiv
 
 ## HTTP contract
 
-Use Bearer authentication at `/api/v1/tenants/{tenant_id}/{resource}/`. GET returns count, next, previous and results in pages of 25. Use page, search, active and, for branch-owned records, branch_id. POST creates a record with HTTP 201. Append `{id}/` for GET, partial PATCH and DELETE. DELETE deactivates the record and returns 200 with empty data. PATCH is_active to restore it. No hard delete is exposed.
+Use Bearer authentication at `/api/v1/tenants/{tenant_id}/{resource}/`. GET returns count, next, previous and results in pages of 25. Use page, search, active and, for branch-owned records, branch_id. Leaving out active returns both active and inactive records. POST creates a record with HTTP 201. Append `{id}/` for GET, partial PATCH and DELETE. DELETE deactivates the record and returns 200 with empty data. PATCH is_active to restore it. No hard delete is exposed.
 
 All resources accept name, code and optional is_active. Codes are unique within a company per resource, ignoring case.
 
@@ -34,6 +34,6 @@ Create a branch, department and designation before adding employees. Each depart
 - organization.branch requires explicit branch access. It permits employee and gate maintenance in assigned active branches, read-only access to those branches and departments, and access to active company designations when assigned. Every lookup, including updates to related IDs, is checked server-side.
 - POST `branches/{id}/access/` with member email and boolean grant. Requires both organization.manage and roles.assign. Self-grants are forbidden. Assigning a branch does not create membership or the organization.branch permission. Revoking a branch does not override company-wide grants.
 - Invalid payloads return 400, missing authentication 401, denied operations 403, inaccessible IDs 404, constraints or dependency conflicts 409, and unavailable RLS 503. Master changes and access changes write audit records in the same transaction.
-- The prepared PostgreSQL policies enforce tenant isolation. The application enforces branch scope. Verify real data isolation, inactive references, role removal, stale requests and concurrent updates with two companies and at least two branches before release.
+- PostgreSQL policies enforce tenant isolation. The application enforces branch scope. The [isolation tests](../testing/README.md#tenant-isolation-tests) cover both with two companies and two branches. Verify inactive references, role removal, stale requests and concurrent updates before release.
 
 Company-wide active branch, employee and gate limits follow the [paid plan](billing.md). Creation and reactivation check capacity under the tenant write lock. A missing entitlement or exhausted limit returns a conflict.
