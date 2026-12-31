@@ -13,6 +13,7 @@ Find the task, read the listed documents in order, then open the code. `AGENTS.m
 | Company list, selection, suspend, reactivate | [tenant](modules/tenant.md) → [companies contract](contracts/tenants.md) → [onboarding contract](contracts/onboarding.md) | 18, 19, 32 |
 | Roles, permissions, assignments | [role](modules/role.md) → [authorization flow](flows/tenant-request-authorization.md) → [roles contract](contracts/roles.md) | 18, 19, 31 |
 | Branches, departments, designations, employees, gates, dashboard | [organization](modules/organization.md) → [authorization flow](flows/tenant-request-authorization.md) → [organization contract](contracts/masters.md) | 7, 12, 19 |
+| Employee CSV import | [organization](modules/organization.md) → [import contract](contracts/employee-import.md) | 7, 13, 19 |
 | Plans, pricing, limits, subscription status | [billing](modules/billing.md) → [billing contract](contracts/billing.md) | 11, 13 |
 | Checkout, webhook, settlement, renewal | [billing](modules/billing.md) → [payment flow](flows/payment-activation.md) → [Stripe contract](contracts/stripe.md) | 13, 27 |
 | Response format, errors, request ID, settings | [platform](modules/platform.md) → [response contract](contracts/responses.md) | 16, 29 |

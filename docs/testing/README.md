@@ -33,6 +33,8 @@ The `postgres` group takes under a minute. To finish sooner, run apps in separat
 CREATE ROLE vms_test LOGIN CREATEDB NOSUPERUSER NOBYPASSRLS;
 ```
 
+`scripts/verification/verify_local_foundation.py` runs a subset against the local development database, using temporary tables only. It is extra evidence and does not replace the `postgres` group. See [foundation verification](../foundation-verification.md).
+
 ## Where tests go
 
 | Subject | Location | Base class |

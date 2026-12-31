@@ -27,3 +27,12 @@ React restores the session on reload and rotates on the next protected request a
 ## Verification after schema approval
 
 In an isolated PostgreSQL environment run the Django session tests, then sign in with a synthetic account, reload, check the displayed email, sign out and reload again. Test parallel refresh, stale cookies, expiry, account disabling and password changes. Never capture tokens in test evidence.
+
+
+## Current local verification evidence
+
+The [foundation verification](../foundation-verification.md) passed the seven
+session integration scenarios using synthetic accounts in connection-local
+PostgreSQL tables, including refresh replay revocation, logout, password reset
+and MFA recovery. Test mail is in memory. Browser reload/account switching and
+production enablement remain separate acceptance work.

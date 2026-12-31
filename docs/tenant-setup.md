@@ -1,5 +1,13 @@
 # Diagnosing a company directory 503
 
+**Current local evidence:** [Foundation verification](foundation-verification.md)
+confirmed all recorded migrations applied, no planned operations and effective
+runtime directory RLS. The instructions below remain the procedure for a new or
+unverified environment; they are not an instruction to reapply migrations.
+Connection or database inspection failures now produce a concise `CommandError`
+with PostgreSQL reachability and runtime-role guidance, without connection details.
+
+
 When testing paid onboarding, verify all four [billing column grants](contracts/billing.md#database-rollout) and resume a staff-created reservation as its applicant. Keep row security enforced throughout checkout and reconciliation.
 
 For the billing schema, review [billing deployment and runtime privileges](contracts/billing.md) before migration. Paid onboarding requires the additional role grants for plan publication and paid_through. The trial directory policy requires additional SELECT access even when Stripe is disabled. The [Stripe policy](contracts/stripe.md) introduces a similar dependency. Check both with `python manage.py check_tenant_setup` after deployment.

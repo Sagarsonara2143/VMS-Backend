@@ -21,6 +21,18 @@ Token figures are rough estimates for comparing tasks, not measurements. Leave t
 
 ---
 
+## 2026-12-31 — Employee CSV import merged into project standards
+
+**Changed:** Merged `main` into `project-standards`. This adds the create-only employee CSV import by Chitranshi Gourana, the local verification script and a clear error when `check_tenant_setup` cannot reach the database. Import accepts comma, semicolon and tab files, common column names and any letter case for status. Fixed four Ruff findings without changing behavior.
+**Why:** Bring the new feature under the project standards.
+**Files:** `src/organization_app/`, `config/settings/base.py`, `scripts/verification/verify_local_foundation.py`, `src/tenant_app/management/commands/check_tenant_setup.py`
+**Docs:** `docs/contracts/employee-import.md`, `docs/foundation-verification.md`, `docs/modules/organization.md`, `docs/README.md`, `docs/TASK-ROUTER.md`, `docs/testing/README.md`. Task history from the README and phase documents was not carried over.
+**Migration:** none
+**Verification:** `ruff check .`, `python manage.py check`, `python scripts/check_docs.py` and `makemigrations --check --dry-run` passed. `pytest -m "not postgres"`: 153 passed. `pytest -m postgres`: 69 passed on a temporary PostgreSQL 18, in four parallel parts. `verify_local_foundation.py` was not run, because it uses the local development database.
+**Follow-up:** Excel import and browser acceptance of the import are open.
+
+---
+
 ## 2026-12-31 — GitHub check for tests
 
 **Changed:** GitHub Actions runs Ruff, the Django, migration and documentation checks, and all tests on every pull request and on pushes to `main`. The PostgreSQL tests use a restricted role.

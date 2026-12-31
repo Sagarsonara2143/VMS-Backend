@@ -1,9 +1,11 @@
 """Master operations run inside the tenant authorization transaction."""
 
+from collections import Counter
 from contextlib import contextmanager
 from uuid import UUID
 
-from django.db import IntegrityError, connection
+from django.db import IntegrityError, connection, transaction
+from django.db.models.functions import Lower
 
 from src.billing_app.selectors.plans import capacity, purchased_plan
 from src.gate_app.models import Gate
@@ -15,6 +17,7 @@ from src.tenant_app.exception import IsolationUnavailableError
 from src.tenant_app.selectors.tenants import active_member_id
 from ..exception import MasterConflict
 from ..models import Branch, BranchAccess, Department, Designation, Employee, Master, MasterEvent
+from ..serializers.employee_import import EmployeeImportRow
 from ..selectors.masters import filtered, scoped
 
 PAGE_SIZE = 25
@@ -83,27 +86,88 @@ def _audit(actor: Actor, resource: str, target: UUID, operation: str, branch: UU
 
 def save_master(actor: Actor, model: type[Master], data: dict, pk: UUID | None) -> Master:
     with master_scope(actor, write=True) as grants:
-        if Permission.ORGANIZATION not in grants and model not in (Employee, Gate):
-            raise RoleAccessDenied
-        row = _get(scoped(model, actor, grants), pk) if pk else model(tenant_id=actor.tenant_id)
-        if pk and isinstance(row, Department) and data.get("branch_id", row.branch_id) != row.branch_id:
+        return _save_in_scope(actor, grants, model, data, pk)
+
+
+def _save_in_scope(actor: Actor, grants: set[str], model: type[Master], data: dict, pk: UUID | None) -> Master:
+    """Share validation, limits and audit writes inside the caller's write scope."""
+    if Permission.ORGANIZATION not in grants and model not in (Employee, Gate):
+        raise RoleAccessDenied
+    row = _get(scoped(model, actor, grants), pk) if pk else model(tenant_id=actor.tenant_id)
+    if pk and isinstance(row, Department) and data.get("branch_id", row.branch_id) != row.branch_id:
+        raise MasterConflict
+    was_active = pk is not None and row.is_active
+    for field, value in data.items():
+        setattr(row, field, value)
+    _validate(row, actor, grants)
+    if row.is_active and not was_active and model in (Branch, Employee, Gate):
+        limit = capacity(actor.tenant_id, model._meta.model_name)
+        if limit is None or model.objects.filter(tenant_id=actor.tenant_id, is_active=True).count() >= limit:
             raise MasterConflict
-        was_active = pk is not None and row.is_active
-        for field, value in data.items():
-            setattr(row, field, value)
-        _validate(row, actor, grants)
-        if row.is_active and not was_active and model in (Branch, Employee, Gate):
-            # authorized(write=True) serializes capacity checks and writes per company.
-            limit = capacity(actor.tenant_id, model._meta.model_name)
-            if limit is None or model.objects.filter(tenant_id=actor.tenant_id, is_active=True).count() >= limit:
-                raise MasterConflict
-        try:
-            row.save()
-        except IntegrityError as exc:
-            raise MasterConflict from exc
-        _audit(actor, model._meta.model_name, row.pk, "update" if pk else "create",
-               getattr(row, "branch_id", None))
-        return row
+    try:
+        row.save()
+    except IntegrityError as exc:
+        raise MasterConflict from exc
+    _audit(actor, model._meta.model_name, row.pk, "update" if pk else "create",
+           getattr(row, "branch_id", None))
+    return row
+
+
+def import_employees(actor: Actor, rows: list[EmployeeImportRow]) -> dict:
+    """Create valid rows only, with one tenant lock and a savepoint per row."""
+    from ..serializers.masters import EmployeeSerializer
+
+    errors = []
+    created = 0
+    counts = Counter(row.fields["code"].lower() for row in rows)
+    with master_scope(actor, write=True) as grants:
+        existing = set(Employee.objects.filter(tenant_id=actor.tenant_id)
+                       .annotate(key=Lower("code")).filter(key__in=counts).values_list("key", flat=True))
+        related = {}
+        for key, model in (("branch", Branch), ("department", Department), ("designation", Designation)):
+            codes = {row.fields[key + "_code"].lower() for row in rows}
+            related[key] = {
+                row.code.lower(): row for row in scoped(model, actor, grants).filter(is_active=True)
+                .annotate(key=Lower("code")).filter(key__in=codes)
+            }
+        for parsed in rows:
+            number, row = parsed.number, parsed.fields
+            fields = {}
+            code = row["code"].lower()
+            if counts[code] > 1:
+                fields["code"] = ["This code appears more than once in the file."]
+            elif code in existing:
+                fields["code"] = ["This employee code is already in use."]
+            data = {key: value for key, value in row.items() if not key.endswith("_code")}
+            data["status"] = data["status"].casefold()
+            for key in related:
+                target = related[key].get(row[key + "_code"].lower())
+                if target is None:
+                    fields[key + "_code"] = ["Choose an active record available in your scope."]
+                else:
+                    data[key + "_id"] = target.pk
+            department = related["department"].get(row["department_code"].lower())
+            if department and data.get("branch_id") != department.branch_id:
+                fields["department_code"] = ["The department must belong to the selected branch."]
+            form = EmployeeSerializer(data=data)
+            if not form.is_valid():
+                fields.update({key: [str(message) for message in messages] for key, messages in form.errors.items()
+                               if key not in {"branch_id", "department_id", "designation_id"}})
+            if not fields:
+                try:
+                    with transaction.atomic():
+                        _save_in_scope(actor, grants, Employee, form.validated_data, None)
+                except RoleTargetUnavailable:
+                    fields["non_field_errors"] = ["A related record is no longer available in your scope."]
+                except MasterConflict:
+                    fields["non_field_errors"] = [
+                        "The code conflicts, a reference changed, or the employee plan limit was reached."
+                    ]
+                else:
+                    created += 1
+            if fields:
+                errors.append({"row": number, "errors": fields})
+    return {"total": len(rows), "created": created, "rejected": len(errors), "errors": errors}
 
 
 def branch_access(actor: Actor, pk: UUID, *, email: str, grant: bool) -> None:

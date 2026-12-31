@@ -29,11 +29,12 @@ Each fact has one home. Link to it instead of copying it. If a document disagree
 
 ## API contracts
 
-[Responses](contracts/responses.md) · [Session](contracts/session.md) · [Recovery and MFA](contracts/recovery.md) · [Onboarding](contracts/onboarding.md) · [Companies](contracts/tenants.md) · [Roles](contracts/roles.md) · [Organization](contracts/masters.md) · [Billing](contracts/billing.md) · [Stripe](contracts/stripe.md) · [Health](contracts/health.md)
+[Responses](contracts/responses.md) · [Session](contracts/session.md) · [Recovery and MFA](contracts/recovery.md) · [Onboarding](contracts/onboarding.md) · [Companies](contracts/tenants.md) · [Roles](contracts/roles.md) · [Organization](contracts/masters.md) · [Employee import](contracts/employee-import.md) · [Billing](contracts/billing.md) · [Stripe](contracts/stripe.md) · [Health](contracts/health.md)
 
 ## Setup and decisions
 
 - [Local email](local-mail.md)
 - [Database roles, RLS and 503 diagnosis](tenant-setup.md)
+- [Local foundation verification](foundation-verification.md)
 - [Global account identity](decisions/global-identity.md)
 - [Engineering standard](../ai_coding_rules.md)
