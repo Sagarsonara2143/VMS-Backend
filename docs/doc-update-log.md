@@ -21,6 +21,18 @@ Token figures are rough estimates for comparing tasks, not measurements. Leave t
 
 ---
 
+## 2026-12-31 — GitHub check for tests
+
+**Changed:** GitHub Actions runs Ruff, the Django, migration and documentation checks, and all tests on every pull request and on pushes to `main`. The PostgreSQL tests use a restricted role.
+**Why:** The completion rule was only a written instruction. The developer approved an automatic check.
+**Files:** `.github/workflows/tests.yml`
+**Docs:** `docs/testing/README.md`
+**Migration:** none
+**Verification:** The workflow file parses, and its commands passed on Windows on a clean copy with freshly installed dependencies and a temporary PostgreSQL 18: 140 tests without a database and 57 `postgres` tests, the latter split into three parallel parts. It has not run on GitHub or Linux.
+**Follow-up:** Push and confirm the first run. An administrator must then require both jobs in a branch rule on `main`, or a failed check will not block merging.
+
+---
+
 ## 2026-12-31 — Edge cases added to the mandatory test scenarios
 
 **Changed:** Boundary values, null fields, missing optional fields and empty results are now listed as mandatory test scenarios.
