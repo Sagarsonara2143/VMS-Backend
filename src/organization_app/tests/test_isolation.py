@@ -177,6 +177,44 @@ class OrganizationIsolationTests(CompanyTestCase):
         with scope(tenant_id=self.first.tenant_id):
             self.assertEqual(Branch.objects.count(), self.plan.branch_limit)
 
+    def test_branch_list_capacity_is_company_wide_even_with_no_search_matches(self) -> None:
+        response = self.api("get", self.first.actor, "branches/?search=does-not-exist")
+        self.assertStatus(response, 200)
+        data = response.json()["data"]
+        self.assertEqual(data["results"], [])
+        self.assertEqual(data["branch_capacity"], {
+            "tenant_id": str(self.first.tenant_id), "active_count": 1, "limit": self.plan.branch_limit,
+        })
+
+    def test_department_list_returns_selected_branch_label(self) -> None:
+        response = self.api("get", self.first.actor, "departments/")
+        self.assertStatus(response, 200)
+        row = response.json()["data"]["results"][0]
+        branch = self.mine[Branch]
+        self.assertEqual(row["branch_id"], str(branch.pk))
+        self.assertEqual(row["branch_name"], branch.name)
+        self.assertEqual(row["branch_code"], branch.code)
+
+    def test_employee_capacity_counts_own_company_despite_search(self) -> None:
+        response = self.api("get", self.first.actor, "employees/?search=does-not-exist")
+        self.assertStatus(response, 200)
+        data = response.json()["data"]
+        self.assertEqual(data["results"], [])
+        self.assertEqual(data["employee_capacity"], {
+            "tenant_id": str(self.first.tenant_id), "active_count": 1,
+            "limit": self.plan.employee_limit, "status": "available",
+        })
+
+    def test_gate_capacity_counts_own_company_despite_search(self) -> None:
+        response = self.api("get", self.first.actor, "gates/?search=does-not-exist")
+        self.assertStatus(response, 200)
+        data = response.json()["data"]
+        self.assertEqual(data["results"], [])
+        self.assertEqual(data["gate_capacity"], {
+            "tenant_id": str(self.first.tenant_id), "active_count": 1,
+            "limit": self.plan.gate_limit, "status": "available",
+        })
+
     def test_dashboard_counts_only_the_own_company(self) -> None:
         data = self.api("get", self.first.actor, "dashboard/").json()["data"]
         self.assertEqual(set(data["counts"].values()), {1})

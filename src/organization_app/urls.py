@@ -3,9 +3,9 @@
 from django.urls import path
 
 from src.gate_app.models import Gate
-from .models import Branch, Department, Designation, Employee
+from .models import Branch, Department, Designation, Employee, VisitPurpose
 from .serializers.masters import (
-    BranchSerializer, DepartmentSerializer, DesignationSerializer, EmployeeSerializer, GateSerializer,
+    BranchSerializer, DepartmentSerializer, DesignationSerializer, EmployeeSerializer, GateSerializer, VisitPurposeSerializer,
 )
 from .views.masters import BranchAccessView, DashboardView, EmployeeImportView, MasterView
 
@@ -21,6 +21,7 @@ for resource, model, serializer in (
     ("designations", Designation, DesignationSerializer),
     ("employees", Employee, EmployeeSerializer),
     ("gates", Gate, GateSerializer),
+    ("visit-purposes", VisitPurpose, VisitPurposeSerializer),
 ):
     view = MasterView.as_view(model=model, serializer=serializer)
     urlpatterns.extend([

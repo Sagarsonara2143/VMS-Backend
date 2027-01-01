@@ -21,3 +21,9 @@ if settings.BROWSER_AUTH_ENABLED:
     urlpatterns.append(path("api/v1/tenants/", include("src.tenant_app.urls")))
     urlpatterns.append(path("api/v1/tenants/<uuid:tenant_id>/", include("src.role_app.urls")))
     urlpatterns.append(path("api/v1/tenants/<uuid:tenant_id>/", include("src.organization_app.urls")))
+    urlpatterns.append(path("api/v1/tenants/<uuid:tenant_id>/", include("src.gate_app.urls")))
+    urlpatterns.append(path("api/v1/tenants/<uuid:tenant_id>/", include("src.visitor_app.urls")))
+    urlpatterns.append(path("api/v1/public/", include("src.visitor_app.public_urls")))
+    from src.gate_app.views.security import ResolveGateRegistrationView
+
+    urlpatterns.append(path("api/v1/public/gates/resolve/", ResolveGateRegistrationView.as_view()))

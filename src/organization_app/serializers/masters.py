@@ -16,7 +16,9 @@ class MasterSerializer(serializers.Serializer):
     is_active = serializers.BooleanField(default=True)
 
     def validate(self, attrs: dict) -> dict:
-        if set(self.initial_data) - set(self.fields) or "id" in self.initial_data or not attrs:
+        if (set(self.initial_data) - set(self.fields)
+                or any(self.fields[key].read_only for key in self.initial_data if key in self.fields)
+                or not attrs):
             raise serializers.ValidationError("Unsupported or empty update.")
         return attrs
 
@@ -28,10 +30,16 @@ class BranchSerializer(MasterSerializer):
 
 class DepartmentSerializer(MasterSerializer):
     branch_id = serializers.UUIDField()
+    branch_name = serializers.CharField(source="branch.name", read_only=True)
+    branch_code = serializers.CharField(source="branch.code", read_only=True)
 
 
 class DesignationSerializer(MasterSerializer):
     grade = serializers.CharField(max_length=50, allow_blank=True, required=False)
+
+
+class VisitPurposeSerializer(MasterSerializer):
+    description = serializers.CharField(max_length=500, allow_blank=True, required=False)
 
 
 class EmployeeSerializer(DepartmentSerializer):

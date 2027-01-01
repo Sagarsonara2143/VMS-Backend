@@ -11,6 +11,7 @@ from django.db import OperationalError
 from django.test import SimpleTestCase
 from rest_framework.test import APIClient
 
+from src.gate_app.models import Gate
 from src.role_app.enums import Permission
 from src.role_app.exception import RoleAccessDenied, RoleTargetUnavailable
 from src.role_app.services.access import Actor
@@ -42,7 +43,7 @@ class MasterTests(SimpleTestCase):
 
     def test_list_applies_active_filter_only_when_supplied(self) -> None:
         for query, expected in (("", None), ("?active=", None), ("?active=true", True), ("?active=false", False)):
-            with self.subTest(query), patch(SERVICE + "read", return_value=(0, [])) as read:
+            with self.subTest(query), patch(SERVICE + "read", return_value=(0, [], None)) as read:
                 self.assertEqual(self.client.get(self.base + "branches/" + query).status_code, 200)
                 self.assertIs(read.call_args.args[2].get("active"), expected)
 
@@ -64,6 +65,138 @@ class MasterTests(SimpleTestCase):
                 masters.save_master(self.actor, Branch, self.fields, None)
             save.assert_not_called()
             branches.assert_called_once_with(tenant_id=self.actor.tenant_id, is_active=True)
+
+    def test_capacity_conflicts_explain_the_reason_without_duplicate_codes(self) -> None:
+        for limit, count, expected in ((None, 0, "No valid paid plan"), (1, 1, "plan limit")):
+            with (
+                self.subTest(limit=limit),
+                patch(SERVICE + "master_scope", return_value=nullcontext({Permission.ORGANIZATION})),
+                patch(SERVICE + "capacity", return_value=limit),
+                patch.object(Branch.objects, "filter") as branches,
+                patch.object(Branch, "save") as save,
+            ):
+                branches.return_value.count.return_value = count
+                response = self.client.post(self.base + "branches/", self.fields, format="json")
+                self.assertEqual(response.status_code, 409)
+                data = response.json()["data"]
+                self.assertEqual(data["code"], "conflict")
+                self.assertIn(expected, data["errors"]["non_field_errors"][0])
+                save.assert_not_called()
+
+    def test_unique_branch_below_capacity_is_saved(self) -> None:
+        with (
+            patch(SERVICE + "master_scope", return_value=nullcontext({Permission.ORGANIZATION})),
+            patch(SERVICE + "capacity", return_value=2),
+            patch.object(Branch.objects, "filter") as branches,
+            patch.object(Branch, "save") as save,
+            patch(SERVICE + "_audit"),
+        ):
+            branches.return_value.count.return_value = 1
+            response = self.client.post(self.base + "branches/", self.fields, format="json")
+            self.assertEqual(response.status_code, 201)
+            save.assert_called_once()
+
+    def test_branch_capacity_ignores_search_and_uses_current_company(self) -> None:
+        with (
+            patch(SERVICE + "master_scope", return_value=nullcontext({Permission.ORGANIZATION})),
+            patch(SERVICE + "scoped"),
+            patch(SERVICE + "filtered") as filtered,
+            patch(SERVICE + "capacity", return_value=2) as capacity,
+            patch.object(Branch.objects, "filter") as branches,
+        ):
+            filtered.return_value.count.return_value = 0
+            branches.return_value.count.return_value = 2
+            response = self.client.get(self.base + "branches/?search=missing&page=3")
+            self.assertEqual(response.status_code, 200)
+            data = response.json()["data"]
+            self.assertEqual(data["results"], [])
+            self.assertEqual(data["branch_capacity"], {
+                "tenant_id": str(self.actor.tenant_id), "active_count": 2, "limit": 2,
+            })
+            branches.assert_called_once_with(tenant_id=self.actor.tenant_id, is_active=True)
+            capacity.assert_called_once_with(self.actor.tenant_id, "branch")
+
+    def test_department_table_fields_are_read_only_and_do_not_query_after_scope(self) -> None:
+        from ..serializers.masters import DepartmentSerializer
+
+        branch = Branch(name="North plant", code="NORTH")
+        row = Department(name="Operations", code="OPS", branch=branch)
+        with patch(SERVICE + "read", return_value=(1, [row], None)):
+            response = self.client.get(self.base + "departments/")
+        self.assertEqual(response.status_code, 200)
+        saved = response.json()["data"]["results"][0]
+        self.assertEqual(saved["branch_name"], "North plant")
+        self.assertEqual(saved["branch_code"], "NORTH")
+        self.assertEqual(saved["branch_id"], str(branch.pk))
+        form = DepartmentSerializer(data={
+            "name": "Operations", "code": "OPS", "branch_id": str(branch.pk), "branch_name": "Forged",
+        })
+        self.assertFalse(form.is_valid())
+
+    def test_employee_capacity_disables_creation_at_company_limit(self) -> None:
+        for grants in ({Permission.ORGANIZATION}, {Permission.BRANCH}):
+            for limit, expected in ((None, "plan_required"), (2, "limit_reached"), (3, "available")):
+                with (
+                    self.subTest(grants=grants, limit=limit),
+                    patch(SERVICE + "master_scope", return_value=nullcontext(grants)),
+                    patch(SERVICE + "scoped"),
+                    patch(SERVICE + "filtered") as filtered,
+                    patch(SERVICE + "capacity", return_value=limit),
+                    patch.object(Employee.objects, "filter") as employees,
+                ):
+                    filtered.return_value.count.return_value = 0
+                    employees.return_value.count.return_value = 2
+                    response = self.client.get(self.base + "employees/?search=missing&page=2")
+                    self.assertEqual(response.status_code, 200)
+                    data = response.json()["data"]["employee_capacity"]
+                    self.assertEqual(data["tenant_id"], str(self.actor.tenant_id))
+                    self.assertEqual(data["status"], expected)
+                    employees.assert_called_once_with(tenant_id=self.actor.tenant_id, is_active=True)
+                    if Permission.ORGANIZATION in grants:
+                        self.assertEqual(data["active_count"], 2)
+                        self.assertEqual(data["limit"], limit)
+                    else:
+                        self.assertNotIn("active_count", data)
+                        self.assertNotIn("limit", data)
+
+    def test_gate_capacity_disables_creation_at_company_limit(self) -> None:
+        for grants in ({Permission.ORGANIZATION}, {Permission.BRANCH}):
+            for limit, expected in ((None, "plan_required"), (2, "limit_reached"), (3, "available")):
+                with (
+                    self.subTest(grants=grants, limit=limit),
+                    patch(SERVICE + "master_scope", return_value=nullcontext(grants)),
+                    patch(SERVICE + "scoped"),
+                    patch(SERVICE + "filtered") as filtered,
+                    patch(SERVICE + "capacity", return_value=limit),
+                    patch.object(Gate.objects, "filter") as gates,
+                ):
+                    filtered.return_value.count.return_value = 0
+                    gates.return_value.count.return_value = 2
+                    response = self.client.get(self.base + "gates/?search=missing&page=2")
+                    self.assertEqual(response.status_code, 200)
+                    data = response.json()["data"]["gate_capacity"]
+                    self.assertEqual(data["tenant_id"], str(self.actor.tenant_id))
+                    self.assertEqual(data["status"], expected)
+                    gates.assert_called_once_with(tenant_id=self.actor.tenant_id, is_active=True)
+                    if Permission.ORGANIZATION in grants:
+                        self.assertEqual(data["active_count"], 2)
+                        self.assertEqual(data["limit"], limit)
+                    else:
+                        self.assertNotIn("active_count", data)
+                        self.assertNotIn("limit", data)
+
+    def test_branch_operator_does_not_receive_company_capacity(self) -> None:
+        with (
+            patch(SERVICE + "master_scope", return_value=nullcontext({Permission.BRANCH})),
+            patch(SERVICE + "scoped"),
+            patch(SERVICE + "filtered") as filtered,
+            patch(SERVICE + "capacity") as capacity,
+        ):
+            filtered.return_value.count.return_value = 0
+            response = self.client.get(self.base + "branches/")
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.json()["data"]["branch_capacity"])
+            capacity.assert_not_called()
 
     def test_branch_operator_cannot_create_branches(self) -> None:
         with patch(SERVICE + "master_scope", return_value=nullcontext({Permission.BRANCH})):

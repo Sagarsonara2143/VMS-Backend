@@ -48,6 +48,12 @@ class Designation(Master):
     grade = models.CharField(max_length=50, blank=True)
 
 
+class VisitPurpose(Master):
+    """Company-owned reason for a visit; public intake will reference active records."""
+
+    description = models.CharField(max_length=500, blank=True)
+
+
 class Employee(Master):
     department = models.ForeignKey(Department, on_delete=models.PROTECT)
     designation = models.ForeignKey(Designation, on_delete=models.PROTECT)

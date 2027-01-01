@@ -235,6 +235,7 @@ credentials/
 *.backup
 *.sql.gz
 private-media/
+private_uploads/
 media/
 visitor-photos/
 identity-documents/

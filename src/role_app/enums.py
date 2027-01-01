@@ -9,6 +9,7 @@ class Permission(models.TextChoices):
     ASSIGN = "roles.assign", "Grant and revoke roles"
     ORGANIZATION = "organization.manage", "Manage all company locations"
     BRANCH = "organization.branch", "Manage employees and gates at assigned branches"
+    GATE = "security.gate", "Operate explicitly assigned gates"
 
 
 class SystemRole(models.TextChoices):

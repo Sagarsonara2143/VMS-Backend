@@ -18,7 +18,7 @@ Each fact has one home. Link to it instead of copying it. If a document disagree
 
 ## Modules
 
-[User](modules/user.md) · [Tenant](modules/tenant.md) · [Role](modules/role.md) · [Organization and gates](modules/organization.md) · [Billing](modules/billing.md) · [Platform](modules/platform.md)
+[User](modules/user.md) · [Tenant](modules/tenant.md) · [Role](modules/role.md) · [Organization and gates](modules/organization.md) · [Registration and induction](modules/registration.md) · [Billing](modules/billing.md) · [Platform](modules/platform.md)
 
 ## Flows
 
@@ -26,10 +26,11 @@ Each fact has one home. Link to it instead of copying it. If a document disagree
 - [Company onboarding](flows/company-onboarding.md)
 - [Payment and activation](flows/payment-activation.md)
 - [Tenant request authorization](flows/tenant-request-authorization.md)
+- [Visitor registration and induction](flows/visitor-registration.md)
 
 ## API contracts
 
-[Responses](contracts/responses.md) · [Session](contracts/session.md) · [Recovery and MFA](contracts/recovery.md) · [Onboarding](contracts/onboarding.md) · [Companies](contracts/tenants.md) · [Roles](contracts/roles.md) · [Organization](contracts/masters.md) · [Employee import](contracts/employee-import.md) · [Billing](contracts/billing.md) · [Stripe](contracts/stripe.md) · [Health](contracts/health.md)
+[Responses](contracts/responses.md) · [Session](contracts/session.md) · [Recovery and MFA](contracts/recovery.md) · [Onboarding](contracts/onboarding.md) · [Companies](contracts/tenants.md) · [Roles](contracts/roles.md) · [Organization](contracts/masters.md) · [Gate security](contracts/gate-security.md) · [Visitor registration](contracts/visitor-registration.md) · [Registration OpenAPI v1](contracts/phase1-registration-v1.openapi.json) · [Employee import](contracts/employee-import.md) · [Billing](contracts/billing.md) · [Stripe](contracts/stripe.md) · [Health](contracts/health.md)
 
 ## Setup and decisions
 

@@ -13,6 +13,8 @@ Find the task, read the listed documents in order, then open the code. `AGENTS.m
 | Company list, selection, suspend, reactivate | [tenant](modules/tenant.md) → [companies contract](contracts/tenants.md) → [onboarding contract](contracts/onboarding.md) | 18, 19, 32 |
 | Roles, permissions, assignments | [role](modules/role.md) → [authorization flow](flows/tenant-request-authorization.md) → [roles contract](contracts/roles.md) | 18, 19, 31 |
 | Branches, departments, designations, employees, gates, dashboard | [organization](modules/organization.md) → [authorization flow](flows/tenant-request-authorization.md) → [organization contract](contracts/masters.md) | 7, 12, 19 |
+| Gate guard assignments and registration references | [organization](modules/organization.md) → [gate security](contracts/gate-security.md) | 7, 12, 19 |
+| Visitor registration, privacy notice, private uploads, safety induction | [registration](modules/registration.md) → [registration flow](flows/visitor-registration.md) → [API contract](contracts/visitor-registration.md) | 7, 12, 19, 35 |
 | Employee CSV import | [organization](modules/organization.md) → [import contract](contracts/employee-import.md) | 7, 13, 19 |
 | Plans, pricing, limits, subscription status | [billing](modules/billing.md) → [billing contract](contracts/billing.md) | 11, 13 |
 | Checkout, webhook, settlement, renewal | [billing](modules/billing.md) → [payment flow](flows/payment-activation.md) → [Stripe contract](contracts/stripe.md) | 13, 27 |

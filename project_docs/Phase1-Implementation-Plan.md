@@ -123,6 +123,14 @@ Local development reads the backend root `.env` as a fallback for shell variable
 - [ ] Add branch, department, designation, host and gate relationships with scoped uniqueness and matching tenant constraints.
 - [ ] Populate settings forms and selectors from permitted active records.
 
+**Current integration state**
+
+| Area | Backend API | React UI | Integrated browser verification |
+|---|---|---|---|
+| Existing organization masters, employee import and paid capacity | Implemented and database-tested | Connected | Separate browser acceptance pending |
+| Visit purpose/type masters | Implemented and database-tested | Pending | Pending |
+| Explicit guard assignments and rotatable gate references | Implemented and database-tested | Permission label supported; management screens pending | Pending |
+
 **Done when** inactive masters and out-of-branch gate writes fail through the API.
 
 ### 8. Build configured registration, consent and assisted entry
@@ -132,6 +140,8 @@ Local development reads the backend root `.env` as a fallback for shell variable
 - [ ] Validate configured fields server-side, bind public registration to scoped opaque links and record notice version and consent atomically.
 - [ ] Submit smartphone and assisted forms including private uploads, retries and consent refusal.
 
+**Current integration state** — Configurable backend intake, immutable translated notices, consent refusal/evidence, private uploads, assisted intake and own-host pre-registration are implemented with PostgreSQL tests. Production configuration approval is enforced; proposed content is not seeded. React forms, mobile OTP provider, production upload lifecycle/storage entitlement checks and integrated browser acceptance remain pending. See the [contract](../docs/contracts/visitor-registration.md).
+
 **Done when** both paths enforce mandatory fields and repeated submissions cannot duplicate a visit.
 
 ### 9. Implement mandatory safety induction
@@ -140,6 +150,8 @@ Local development reads the backend root `.env` as a fallback for shell variable
 
 - [ ] Persist required safety content versions and completion evidence. Guard dependent transitions.
 - [ ] Wire progress, completion and interrupted induction recovery.
+
+**Current integration state** — Versioned translated content, elapsed-time-bounded progress, server-scored quizzes, attempt limits, idempotent attempts, acknowledgement and assisting actor evidence are implemented and database-tested. React video/quiz screens and browser acceptance remain pending. A reusable current-completion guard exists; approval and entry consumers in Steps 10–12 remain unimplemented, so end-to-end enforcement is still open.
 
 **Done when** skipping the screen cannot bypass required completion.
 

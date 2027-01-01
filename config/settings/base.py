@@ -52,6 +52,8 @@ def settings_for(
             },
         },
         "BILLING_ENABLED": billing,
+        "REGISTRATION_REQUIRES_APPROVAL": production,
+        "PRIVATE_UPLOAD_ROOT": Path(__file__).resolve().parents[2] / "private_uploads",
         "VMS_MFA_KEY": environment.get("VMS_MFA_KEY", ""),
         "REQUIRE_STAFF_MFA": staff_mfa == "true",
         "FRONTEND_ORIGIN": origin,
@@ -77,6 +79,9 @@ def settings_for(
             "src.role_app",
             "src.organization_app",
             "src.gate_app",
+            "src.privacy_app",
+            "src.visitor_app",
+            "src.induction_app",
         ],
         "MIDDLEWARE": [
             "common.middleware.correlation.request_id",
@@ -120,6 +125,7 @@ def settings_for(
             ),
             "DEFAULT_THROTTLE_RATES": {
                 "employee_import": "10/hour",
+                "gate_registration": "60/min",
                 "anon": "10/min", "recovery": "5/min", "factor": "10/min",
                 "stripe_checkout": "10/hour", "billing_offers": "30/min", "registration_send": "5/hour",
                 "company_invitation": "20/hour",

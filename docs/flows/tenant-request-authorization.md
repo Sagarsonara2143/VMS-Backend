@@ -48,3 +48,7 @@ with authorized(actor, Permission.VIEW) as grants:
 - `authorized` cannot be nested in another transaction, because `tenant_context` is durable.
 - Never return a lazy queryset from the scope.
 - A Django superuser needs a membership like anyone else.
+
+## Public registration capabilities
+
+Public registration uses a signed current gate reference, not a tenant ID supplied by the visitor. The reference digest opens a narrowly resolved transaction-local scope after paid company/gate checks. Safety operations use a stored registration receipt digest and recheck eligibility. These paths require CSRF and throttling, never grant login permissions, and are documented in the [registration flow](visitor-registration.md). Authenticated assistance still checks current membership, gate assignment and branch access.

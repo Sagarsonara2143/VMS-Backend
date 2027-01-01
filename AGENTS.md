@@ -37,6 +37,7 @@ Use the virtual environment in `venv/`. These checks do not depend on each other
 | `src/tenant_app` | Companies, membership, onboarding, tenant scope | [tenant](docs/modules/tenant.md) |
 | `src/role_app` | Tenant roles, permissions, assignments | [role](docs/modules/role.md) |
 | `src/organization_app`, `src/gate_app` | Branches, departments, designations, employees, gates | [organization](docs/modules/organization.md) |
+| `src/visitor_app`, `src/privacy_app`, `src/induction_app` | Configured visitor intake, consent, private files, safety evidence | [registration](docs/modules/registration.md) |
 | `src/billing_app`, `integrations/payments` | Plans, Stripe checkout, paid access | [billing](docs/modules/billing.md) |
 | `common`, `config` | Response envelope, errors, mail, request ID, settings | [platform](docs/modules/platform.md) |
 

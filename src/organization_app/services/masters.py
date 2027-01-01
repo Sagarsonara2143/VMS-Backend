@@ -15,8 +15,8 @@ from src.role_app.selectors.access import is_company_admin
 from src.role_app.services.access import Actor, authorized
 from src.tenant_app.exception import IsolationUnavailableError
 from src.tenant_app.selectors.tenants import active_member_id
-from ..exception import MasterConflict
-from ..models import Branch, BranchAccess, Department, Designation, Employee, Master, MasterEvent
+from ..exception import MasterConflict, MasterLimitReached, MasterPlanRequired
+from ..models import Branch, BranchAccess, Department, Designation, Employee, Master, MasterEvent, VisitPurpose
 from ..serializers.employee_import import EmployeeImportRow
 from ..selectors.masters import filtered, scoped
 
@@ -24,13 +24,15 @@ PAGE_SIZE = 25
 
 
 @contextmanager
-def master_scope(actor: Actor, *, write: bool = False):
+def master_scope(actor: Actor, *, write: bool = False, resource: type[Master] | None = None):
     with authorized(actor, write=write) as grants:
         if not {Permission.ORGANIZATION, Permission.BRANCH} & grants:
             raise RoleAccessDenied
         tables = [model._meta.db_table for model in (
             Branch, BranchAccess, Department, Designation, Employee, Gate, MasterEvent
         )]
+        if resource is VisitPurpose or (resource and resource._meta.label_lower == "visitor_app.visitortype"):
+            tables.append(resource._meta.db_table)
         with connection.cursor() as cursor:
             cursor.execute(
                 "SELECT bool_and(coalesce(row_security_active(to_regclass(t)), false)) "
@@ -48,19 +50,40 @@ def _get(rows, pk: UUID):
     return row
 
 
-def read(actor: Actor, model: type[Master], query: dict, pk: UUID | None):
-    with master_scope(actor) as grants:
+def read(actor: Actor, model: type[Master], query: dict, pk: UUID | None, *, include_capacity: bool = False):
+    with master_scope(actor, resource=model) as grants:
         rows = scoped(model, actor, grants)
+        if model in (Department, Employee, Gate):
+            rows = rows.select_related("branch")
         if pk:
             return _get(rows, pk)
         rows = filtered(rows, query)
         start = (query["page"] - 1) * PAGE_SIZE
-        return rows.count(), list(rows[start:start + PAGE_SIZE])
+        result = rows.count(), list(rows[start:start + PAGE_SIZE])
+        if not include_capacity:
+            return result
+        record_capacity = None
+        if model is Branch and Permission.ORGANIZATION in grants:
+            record_capacity = {
+                "tenant_id": str(actor.tenant_id),
+                "active_count": Branch.objects.filter(tenant_id=actor.tenant_id, is_active=True).count(),
+                "limit": capacity(actor.tenant_id, "branch"),
+            }
+        elif model in (Employee, Gate):
+            limit = capacity(actor.tenant_id, model._meta.model_name)
+            active_count = model.objects.filter(tenant_id=actor.tenant_id, is_active=True).count()
+            record_capacity = {
+                "tenant_id": str(actor.tenant_id),
+                "status": "plan_required" if limit is None else "limit_reached" if active_count >= limit else "available",
+            }
+            if Permission.ORGANIZATION in grants:
+                record_capacity.update(active_count=active_count, limit=limit)
+        return (*result, record_capacity)
 
 
 def _validate(row: Master, actor: Actor, grants: set[str]) -> None:
     if isinstance(row, (Department, Employee, Gate)):
-        _get(scoped(Branch, actor, grants).filter(is_active=True), row.branch_id)
+        row.branch = _get(scoped(Branch, actor, grants).filter(is_active=True), row.branch_id)
     if isinstance(row, Employee):
         _get(scoped(Department, actor, grants).filter(
             is_active=True, branch_id=row.branch_id
@@ -85,7 +108,7 @@ def _audit(actor: Actor, resource: str, target: UUID, operation: str, branch: UU
 
 
 def save_master(actor: Actor, model: type[Master], data: dict, pk: UUID | None) -> Master:
-    with master_scope(actor, write=True) as grants:
+    with master_scope(actor, write=True, resource=model) as grants:
         return _save_in_scope(actor, grants, model, data, pk)
 
 
@@ -102,8 +125,10 @@ def _save_in_scope(actor: Actor, grants: set[str], model: type[Master], data: di
     _validate(row, actor, grants)
     if row.is_active and not was_active and model in (Branch, Employee, Gate):
         limit = capacity(actor.tenant_id, model._meta.model_name)
-        if limit is None or model.objects.filter(tenant_id=actor.tenant_id, is_active=True).count() >= limit:
-            raise MasterConflict
+        if limit is None:
+            raise MasterPlanRequired
+        if model.objects.filter(tenant_id=actor.tenant_id, is_active=True).count() >= limit:
+            raise MasterLimitReached
     try:
         row.save()
     except IntegrityError as exc:

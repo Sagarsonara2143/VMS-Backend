@@ -21,6 +21,83 @@ Token figures are rough estimates for comparing tasks, not measurements. Leave t
 
 ---
 
+
+## 2027-01-01 — Gate security, configured registration and safety backend
+
+**Changed:** Added visit-purpose/type APIs; explicit guard permission and current gate/branch assignments; signed rotatable/disableable gate registration references; immutable translated privacy notices and branch/type registration policies; consent refusal/evidence; private signature-checked uploads/downloads; assisted intake and own-host pre-registration; retry-safe visits; versioned multilingual safety content; elapsed-time-bounded progress; server-assessed quizzes, acknowledgement and attempt limits; authenticated assistance; idempotent quiz attempts; and an explicit audited administrator-template maintenance command.
+**Why:** Complete the next backend dependencies in Steps 7–9 without inventing legal/safety wording or bypassing existing tenant authorization. The user approved dedicated security.gate, test-tool installation, migration generation and disposable PostgreSQL execution. The user also approved the existing Django plan plus their detailed development requirements because the named v1.1/NodeJS documents were absent.
+**Files:** organization, gate, role, privacy, visitor and induction apps; settings/routes; new schema/RLS migrations and runtime grant scripts; frontend roles capability validator and test.
+**Architecture and reuse:** Existing MasterView/serializers, authorized/master_scope, current grants, company advisory lock, CSRF BrowserEndpoint, paid evidence, API envelope and tenant fixtures. No framework replacement, new provider dependency, automatic permission backfill, application database mutation, commit or deployment.
+**Security:** Strict bounded inputs, server-owned related scope, forced RLS, composite tenant keys, current guard assignment checks, private random file keys with 0600/0700 permissions, digest-only capabilities and identifier-only audit. Consent/visit and quiz/state changes are atomic; failures roll back. File failures remove the just-written file. New public actions retain CSRF and IP throttling. New production configuration requires approval, while the existing production route gate remains disabled.
+**Performance:** Public form settings use batched queries instead of querying each type/notice in a loop. Lists are bounded; configuration and assignment mutations reuse the company lock. Private file sizes are bounded before storage. Runtime privilege checks remain a separate deployment requirement.
+**Migration:** Generated organization_app.0003, role_app.0003, gate_app.0002, privacy_app.0001, visitor_app.0001–0003 and induction_app.0001–0004. Only disposable test databases applied them. Review `python manage.py migrate --plan`, the migration graph and both new grants scripts before separately approving application `python manage.py migrate`. The administrator-template upgrade command was tested on synthetic companies only.
+**Verification:** Backend pytest passed 292 tests and 101 subtests; Ruff, Django system check and documentation checks passed. Full evidence is in the [verification report](testing/registration-backend-2027-01-01.md). Frontend `npm run lint`, `npm test` (151 passed), `npm run build` and `npm run check:docs` passed. Backend `makemigrations --check --dry-run` reported No changes detected. No application migration was applied.
+**Docs:** Organization/role contracts and modules, new gate and registration contracts, OpenAPI extension, registration module/flow, task router/index/AGENTS, tenant setup, both phase plans and both update logs.
+**Browser check:** Not run: no browser automation tool is available in this session. API journey tests do not certify the pending React screens.
+**Checklist:** Code — existing helpers reused, strict serializers and HTTP-only views; Data — current authorization, related tenant constraints, audit rollback, repeat/concurrent registration safety and bounded reads tested; Verification — permanent unit/PostgreSQL/API-contract tests and checks run; Documentation — contracts, flow, setup, plans and logs updated. No completed full-phase claim.
+**Remaining:** React configuration/intake/induction/QR screens and integrated browser acceptance; mobile OTP provider; production legal/safety content and upload lifecycle/storage integrations; visit/storage entitlement enforcement; approval/pass/entry services in Steps 10–12 and later Phase 1 work. `require_current_completion` exists but its future transition consumers are not implemented. Steps 7–9 remain open for those integration requirements.
+
+
+## 2026-12-31 — Gate plan allowance before adding
+
+**Changed:** Gate lists return gate_capacity using the same shared logic as employee capacity. Add gate is disabled while loading/unknown, without a paid allowance or when the gate limit is reached. The page uses one concise message and Refresh. Editing/deactivation remains available; creation enables when capacity returns.
+**Why:** Users could fill a gate form only to receive a plan-limit conflict on save.
+**Files:** Backend organization service/endpoint and tests; frontend masters API, MasterPanel and tests.
+**Docs:** Organization modules, API contract, workspace flow and update logs.
+**Verification:** Frontend lint, 148 tests, build and documentation checks passed. Backend 35 database-free tests and Django system check passed. Added PostgreSQL gate capacity regression, not run because isolated database credentials are unavailable; backend pytest/Ruff remain unavailable. Backend documentation check passed.
+**Browser check:** Not run: no browser tool available.
+**Checklist:** Reused capacity selector, authorized scope, status validation, Alert and PageActions. Counts ignore list filters and remain tenant-scoped. Branch operators receive status only. No schema/migration, retry, authentication, new endpoint or plan-limit bypass.
+**Follow-up:** Verification incomplete until PostgreSQL and browser checks run; run backend Ruff in the configured environment.
+
+
+## 2026-12-31 — Employee capacity disables add and import
+
+**Changed:** Employee lists expose paid capacity status independent of search/pagination. Managers receive active count/limit; branch operators receive status only. Main-page messaging explains full, missing and unavailable capacity. Add employee, Import CSV and Import corrected CSV are disabled until capacity is available, including after an import fills the allowance. Existing edits remain available. Import results explain that HTTP success means file processing, not all rows created, and direct existing-code corrections to Edit.
+**Why:** Successful HTTP responses with rejected rows were mistaken for successful employee creation, and users could open creation flows after plan capacity was exhausted.
+**Files:** Backend organization service/endpoint and tests; frontend masters API, MasterPanel, EmployeeImportDialog and tests.
+**Docs:** Organization modules, backend organization contract, frontend workspace flow and update logs.
+**Verification:** Frontend lint, 129 tests, build and documentation check passed. Backend 34 database-free tests and Django system check passed. Added PostgreSQL regression for company-scoped, search-independent employee capacity; not run because isolated test database credentials are unavailable. Backend pytest/Ruff remain unavailable. Backend documentation check passed.
+**Browser check:** Not run: no browser tool available.
+**Checklist:** Reused capacity selector, authorized scope and Alert/PageActions. Tenant ID and status/count consistency validated in frontend. No price or company count disclosure to branch users, schema/migration change, automatic write retry, new endpoint or limit bypass. Tests cover manager/operator gating, refresh, full capacity after import and wrong-company metadata.
+**Follow-up:** Verification incomplete until PostgreSQL and browser checks run; run backend Ruff in the configured environment.
+
+
+## 2026-12-31 — Show selected branches and avoid immediate duplicate reads
+
+**Changed:** Department, employee and gate responses include read-only branch name/code, displayed in their tables. Related branches are preloaded within scope; saves reuse the validated branch object. Master and lookup effects defer requests by one microtask so immediate StrictMode replay cancels before sending the first request. Genuine in-flight cancellations on navigation/hot reload remain enabled.
+**Why:** The department's selected branch was absent from the table. Screenshot red requests have canceled status followed by HTTP 200, consistent with development effect cleanup rather than server failures.
+**Files:** Backend organization serializers, service and tests; frontend MasterPanel, masters API validator, test harness and tests.
+**Docs:** Organization modules, organization contract, workspace flow and update logs.
+**Verification:** Frontend lint/build passed; 113 frontend tests passed, including immediate effect replay for both list and branch dropdown requests. Backend 33 database-free tests and Django system check passed. Added a PostgreSQL branch label regression, not run because isolated database credentials are unavailable. Backend Ruff/pytest remain unavailable. Both documentation checks passed.
+**Browser check:** Not run: no browser tool available; the authenticated localhost URL was not accessed.
+**Checklist:** Reused DataTable and existing scoped branch validation. No new endpoint, dependency, migration, authentication changes, read cache or write retry. Read-only fields reject submitted values; labels are loaded inside scope and avoid per-row lookup requests.
+**Follow-up:** Verification is incomplete until PostgreSQL and browser checks run; run backend Ruff in the configured environment.
+
+
+## 2026-12-31 — Show branch capacity before creation
+
+**Changed:** Branch lists expose company-wide active count and paid limit to organization managers. The main branches page shows usage and a clear limit/missing-plan message, with Refresh usage. Add branch stays disabled while loading or blocked, and enables when capacity returns. Existing edit and access actions remain available.
+**Why:** Users should see plan limits before filling a form that cannot save. Filtered or paginated row counts cannot establish usage.
+**Files:** Backend organization service, endpoint and tests; frontend masters API, MasterPanel and tests.
+**Docs:** Organization modules, organization contract (backend), workspace flow (frontend), update logs.
+**Verification:** Frontend lint, build and 110 tests passed. Backend 32 database-free tests passed with `venv/bin/python manage.py test src.organization_app.tests.test_masters src.organization_app.tests.test_employee_import --noinput` under synthetic test settings; Django system check passed. Added a PostgreSQL regression for search-independent company capacity, not run because isolated test database credentials are unavailable. Ruff/pytest are absent from the existing backend venv. Both documentation checks passed.
+**Browser check:** Not run: no browser tool available.
+**Checklist:** Reused Alert, PageActions and paid capacity selector; kept authorization, tenant filters and RLS. Metadata carries the tenant ID and frontend validates it. No new endpoint, schema, migration or limit bypass. Tests cover full/over/zero/missing capacity, refresh, hidden capacity for branch operators and wrong-company metadata.
+**Follow-up:** Verification is not complete until the PostgreSQL regression and browser flow run in the configured environment; run backend Ruff there as well.
+
+
+## 2026-12-31 — Explain master creation conflicts accurately
+
+**Changed:** Missing paid capacity and reached active record limits now return distinct safe explanations in the existing HTTP 409 conflict envelope. Frontend displays these details, retains the form and uses a neutral fallback for old responses. Added an immediate ref guard against repeated saves.
+**Why:** The backend used one empty conflict for several causes; the frontend incorrectly implied duplicates or dependencies even when capacity was the cause. The screenshot alone cannot establish which condition affects the local account.
+**Files:** Backend organization exceptions, service and endpoint; frontend master panel and API error parsing; regression tests in both repositories.
+**Docs:** Organization module, organization API contract (backend), workspace flow (frontend), update logs.
+**Verification:** Backend: 30 tests passed using `venv/bin/python manage.py test src.organization_app.tests.test_masters src.organization_app.tests.test_employee_import --noinput` with synthetic test settings; Django system check passed during the test run. The capacity-response regression failed before the fix. `pytest` and `ruff` are not installed in the existing venv; no dependencies installed. PostgreSQL integration tests not run because no isolated test database credentials are available. Frontend: `npm run lint`, `npm test` (103/103), `npm run build` passed. Documentation checks passed in both repositories.
+**Browser check:** Not run: no browser automation tool available; local account's exact blocking condition remains unverified.
+**Checklist:** Reused response failure builder and validationMessage. No schema, migrations, new endpoints, permission, tenant boundary or plan limit changes. Existing status and error code preserved; safe details populate the existing errors field. No database records deleted and no write retries added.
+**Follow-up:** Run Ruff and PostgreSQL integration tests in the configured development environment; retry the local request to see its specific capacity or record conflict.
+
+
 ## 2026-12-31 — Employee CSV import merged into project standards
 
 **Changed:** Merged `main` into `project-standards`. This adds the create-only employee CSV import by Chitranshi Gourana, the local verification script and a clear error when `check_tenant_setup` cannot reach the database. Import accepts comma, semicolon and tab files, common column names and any letter case for status. Fixed four Ruff findings without changing behavior.
